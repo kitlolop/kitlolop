@@ -1,6 +1,10 @@
 #!/bin/bash
 # concat near-lossless chunks + mastered audio -> master (CRF 16) and release (CRF 20)
 set -e; cd "$(dirname "$0")/../build"
+mkdir -p frames
+for f in frames/chunk0a.mkv frames/chunk0b.mkv frames/chunk1.mkv frames/chunk2.mkv master_audio.wav; do
+  [ -f "$f" ] || { echo "encode.sh: missing build/$f" >&2; exit 1; }
+done
 printf "file 'chunk0a.mkv'\nfile 'chunk0b.mkv'\nfile 'chunk1.mkv'\nfile 'chunk2.mkv'\n" > frames/list.txt
 for q in 16 20; do
   name=$([ $q = 16 ] && echo master || echo release); ab=$([ $q = 16 ] && echo 320k || echo 192k)
