@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Blazeborn – Ryuka reveal</title>
+<style>
+  html, body { margin: 0; background: #000; }
+  canvas { display: block; width: 100vw; height: auto; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+// ---------------------------------------------------------------------------
+// Deterministic frame renderer: window.drawFrame(t) paints time t (seconds).
+// ---------------------------------------------------------------------------
+const W = 1920, H = 1080, DURATION = 12.5;
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+
+// Tunable layout (pixels in the 1920x1080 frame, before camera zoom)
+const L = {
+  focusX: 960, focusY: 600,      // camera zoom focus
+  coreX: 960, coreY: 470,        // crystal core centre (floats above the altar)
+  coreH: 340,                    // crystal core height
+  heroX: 960, heroFeetY: 740,    // hero stands on the altar top
+  heroH: 700,                    // hero height
+};
+
+// Timeline (seconds)
+const T = {
+  crack1: 3.0, crack2: 3.9, crack3: 4.8,   // crack1 lands on the music's first hit
+  explode: 5.95, reveal: 7.3, toLogo: 10.5, end: DURATION,  // explode on the music's big hit
+};
+
+// ---------- helpers ----------
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const easeOut = k => 1 - Math.pow(1 - k, 3);
+const easeIn = k => k * k * k;
+const easeOutBack = k => { const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2); };
+function rng(seed) { // mulberry32
+  return function () {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function loadImg(src) {
+  return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+}
+function offscreen(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+// ---------- assets ----------
+let IMG = {};
+let heroSil = null, heroGlow = null, heroWhite = null;
+let nameTxt = null, subTxt = null, logoTxt = null, tagTxt = null, heroTagTxt = null;
+
+// Pixel-art text: draw small, then scale up with nearest-neighbour.
+function pixelText(text, opt) {
+  const px = opt.px || 5;
+  const size = Math.round(opt.size / px);
+  const font = `${opt.italic ? 'italic ' : ''}${opt.weight || 900} ${size}px ${opt.family || 'Inter'}`;
+  const m = offscreen(10, 10).getContext('2d');
+  m.font = font;
+  const spacing = (opt.spacing || 0) / px;
+  const chars = [...text];
+  let tw = 0; chars.forEach(ch => tw += m.measureText(ch).width + spacing); tw -= spacing;
+  const o = Math.ceil((opt.outline || 0) / px) + Math.ceil((opt.outline2 || 0) / px) + 2;
+  const w = Math.ceil(tw) + o * 2, h = Math.ceil(size * 1.3) + o * 2;
+  const s = offscreen(w, h), c = s.getContext('2d');
+  c.font = font; c.textBaseline = 'middle'; c.imageSmoothingEnabled = false;
+  const drawAll = (fn) => { let x = o; chars.forEach(ch => { fn(ch, x, h / 2); x += c.measureText(ch).width + spacing; }); };
+  c.lineJoin = 'miter';
+  if (opt.outline2) { c.strokeStyle = opt.outline2Color; c.lineWidth = 2 * ((opt.outline || 0) + opt.outline2) / px; drawAll((ch, x, y) => c.strokeText(ch, x, y + 1)); }
+  if (opt.outline) { c.strokeStyle = opt.outlineColor; c.lineWidth = 2 * opt.outline / px; drawAll((ch, x, y) => c.strokeText(ch, x, y)); }
+  if (opt.grad) {
+    const g = c.createLinearGradient(0, h / 2 - size * 0.45, 0, h / 2 + size * 0.45);
+    opt.grad.forEach(([k, col]) => g.addColorStop(k, col));
+    c.fillStyle = g;
+  } else c.fillStyle = opt.color || '#fff';
+  drawAll((ch, x, y) => c.fillText(ch, x, y));
+  if (opt.shine) { // hard pixel highlight band on the upper part
+    c.globalCompositeOperation = 'source-atop';
+    c.fillStyle = 'rgba(255,255,240,0.55)';
+    c.fillRect(0, h / 2 - size * 0.42, w, Math.max(1, Math.round(size * 0.09)));
+    c.globalCompositeOperation = 'source-over';
+  }
+  // hard alpha so edges stay crisp pixels
+  const d = c.getImageData(0, 0, w, h);
+  for (let i = 3; i < d.data.length; i += 4) d.data[i] = d.data[i] > 110 ? 255 : 0;
+  c.putImageData(d, 0, 0);
+  const big = offscreen(w * px, h * px), bc = big.getContext('2d');
+  bc.imageSmoothingEnabled = false; bc.drawImage(s, 0, 0, w * px, h * px);
+  return big;
+}
+
+function tinted(img, color) {
+  const c = offscreen(img.width, img.height), x = c.getContext('2d');
+  x.drawImage(img, 0, 0); x.globalCompositeOperation = 'source-in';
+  x.fillStyle = color; x.fillRect(0, 0, c.width, c.height); return c;
+}
+
+// ---------- precomputed geometry ----------
+const R = rng(7);
+// cracks: random-walk polylines from the core centre, grouped by stage
+const cracks = [];
+for (let stage = 0; stage < 3; stage++) {
+  const n = [3, 4, 6][stage];
+  for (let i = 0; i < n; i++) {
+    const pts = [[0, 0]]; let a = R() * Math.PI * 2, x = 0, y = 0;
+    const segs = 6 + Math.floor(R() * 5);
+    for (let s = 0; s < segs; s++) { a += (R() - 0.5) * 1.1; const len = 14 + R() * 22; x += Math.cos(a) * len; y += Math.sin(a) * len * 1.35; pts.push([x, y]); }
+    cracks.push({ stage, pts });
+  }
+}
+// shards: wedges of the core that fly outward
+const shards = [];
+{ const N = 22; let a0 = 0;
+  for (let i = 0; i < N; i++) {
+    const a1 = a0 + (Math.PI * 2 / N) * (0.6 + R() * 0.8);
+    const am = (a0 + a1) / 2, sp = 700 + R() * 1100;
+    shards.push({ a0, a1: Math.min(a1, Math.PI * 2 + 0.01), vx: Math.cos(am) * sp, vy: Math.sin(am) * sp - 250, rot: (R() - 0.5) * 9 });
+    a0 = a1; if (a0 >= Math.PI * 2) break;
+  }
+}
+const sparks = Array.from({ length: 260 }, () => { const a = R() * Math.PI * 2, sp = 300 + R() * 1500; return { vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 200, life: 0.6 + R() * 1.4, size: 3 + Math.floor(R() * 4) * 3 }; });
+const embers = Array.from({ length: 150 }, () => ({ x: R() * W, sp: 40 + R() * 160, ph: R() * 2000, sway: 10 + R() * 40, f: 0.5 + R() * 2, size: 3 * (1 + Math.floor(R() * 3)), hue: R() }));
+const flames = Array.from({ length: 90 }, () => ({ ox: (R() - 0.5), sp: 0.7 + R() * 1.2, ph: R(), w: 0.6 + R() * 0.8 }));
+
+// ---------- drawing pieces ----------
+function drawBG(t, dark) {
+  const bg = IMG.bg; const s = Math.max(W / bg.width, H / bg.height);
+  ctx.drawImage(bg, (W - bg.width * s) / 2, (H - bg.height * s) / 2, bg.width * s, bg.height * s);
+  if (dark > 0) { ctx.fillStyle = `rgba(10,0,0,${dark})`; ctx.fillRect(-50, -50, W + 100, H + 100); }
+}
+
+function drawEmbers(t, amount) {
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  embers.forEach((e, i) => {
+    if (i > embers.length * amount) return;
+    const y = H + 40 - ((t * e.sp + e.ph) % (H + 120));
+    const x = e.x + Math.sin(t * e.f + e.ph) * e.sway;
+    const flick = 0.55 + 0.45 * Math.sin(t * 9 + e.ph);
+    ctx.fillStyle = e.hue > 0.6 ? `rgba(255,220,120,${0.85 * flick})` : `rgba(255,${110 + e.hue * 100 | 0},30,${0.8 * flick})`;
+    ctx.fillRect(Math.round(x / 3) * 3, Math.round(y / 3) * 3, e.size, e.size);
+  });
+  ctx.restore();
+}
+
+function radial(x, y, r, stops, alpha = 1) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  stops.forEach(([k, c]) => g.addColorStop(k, c));
+  ctx.save(); ctx.globalAlpha = alpha; ctx.globalCompositeOperation = 'lighter';
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+}
+
+function drawRays(t, x, y, alpha) {
+  if (alpha <= 0) return;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(t * 0.35); ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 14; i++) {
+    const a = i / 14 * Math.PI * 2, w = 0.07 + 0.05 * Math.sin(i * 3.1);
+    const g = ctx.createLinearGradient(0, 0, Math.cos(a) * 1100, Math.sin(a) * 1100);
+    g.addColorStop(0, `rgba(255,190,80,${0.35 * alpha})`); g.addColorStop(1, 'rgba(255,60,0,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 1100, a - w, a + w); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function coreRect(t) {
+  const core = IMG.core; const h = L.coreH, w = core.width / core.height * h;
+  let bob = Math.sin(t * 2.2) * 14;
+  let jx = 0, jy = 0;
+  const shake = prog(t, T.crack1, T.explode) * (t > T.crack3 ? 2.2 : 1);
+  if (t > T.crack1) { const r = rng(Math.floor(t * 60)); jx = (r() - 0.5) * 10 * shake; jy = (r() - 0.5) * 10 * shake; }
+  return { x: L.coreX - w / 2 + jx, y: L.coreY - h / 2 + bob + jy, w, h, cx: L.coreX + jx, cy: L.coreY + bob + jy };
+}
+
+function drawCore(t) {
+  const r = coreRect(t);
+  const heat = prog(t, T.crack1, T.explode);
+  // aura
+  radial(r.cx, r.cy, 330 + 60 * heat + 15 * Math.sin(t * 5), [[0, `rgba(255,140,40,${0.45 + 0.4 * heat})`], [0.5, `rgba(200,40,0,${0.18 + 0.25 * heat})`], [1, 'rgba(0,0,0,0)']]);
+  ctx.drawImage(IMG.core, r.x, r.y, r.w, r.h);
+  // heat tint on the crystal
+  if (heat > 0) {
+    ctx.save(); ctx.globalAlpha = heat * 0.55; ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(IMG.coreHot, r.x, r.y, r.w, r.h); ctx.restore();
+  }
+  // cracks
+  const stageT = [T.crack1, T.crack2, T.crack3];
+  ctx.save();
+  ctx.beginPath(); ctx.ellipse(r.cx, r.cy, r.w * 0.44, r.h * 0.47, 0, 0, Math.PI * 2); ctx.clip();
+  ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'square'; ctx.lineJoin = 'miter';
+  cracks.forEach(c => {
+    const k = prog(t, stageT[c.stage], stageT[c.stage] + 0.25);
+    if (k <= 0) return;
+    const n = Math.max(2, Math.ceil(c.pts.length * k));
+    [[14, 'rgba(255,80,0,0.45)'], [7, 'rgba(255,170,40,0.95)'], [3, 'rgba(255,250,210,1)']].forEach(([lw, col]) => {
+      ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath();
+      for (let i = 0; i < n; i++) { const [px, py] = c.pts[i]; i ? ctx.lineTo(r.cx + px, r.cy + py) : ctx.moveTo(r.cx + px, r.cy + py); }
+      ctx.stroke();
+    });
+  });
+  ctx.restore();
+}
+
+function drawShards(t) {
+  const dt = t - T.explode; if (dt < 0 || dt > 1.6) return;
+  const r = coreRect(T.explode);
+  ctx.save();
+  shards.forEach(s => {
+    const x = s.vx * dt, y = s.vy * dt + 900 * dt * dt;
+    ctx.save(); ctx.globalAlpha = clamp(1 - dt / 1.4);
+    ctx.translate(r.cx + x, r.cy + y); ctx.rotate(s.rot * dt);
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r.h * 0.6, s.a0, s.a1); ctx.closePath(); ctx.clip();
+    ctx.drawImage(IMG.core, -r.w / 2, -r.h / 2, r.w, r.h);
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= 0.6;
+    ctx.drawImage(IMG.coreHot, -r.w / 2, -r.h / 2, r.w, r.h);
+    ctx.restore();
+  });
+  ctx.restore();
+}
+
+function drawSparks(t, t0, cx, cy, scale = 1) {
+  const dt = t - t0; if (dt < 0 || dt > 2.2) return;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  sparks.forEach(s => {
+    if (dt > s.life) return;
+    const k = 1 - dt / s.life;
+    const x = cx + s.vx * dt * scale * (1 - dt * 0.25), y = cy + (s.vy * dt + 500 * dt * dt) * scale;
+    ctx.fillStyle = k > 0.6 ? `rgba(255,245,200,${k})` : `rgba(255,${120 + 100 * k | 0},20,${k})`;
+    const sz = s.size;
+    ctx.fillRect(Math.round(x / 3) * 3, Math.round(y / 3) * 3, sz, sz);
+  });
+  ctx.restore();
+}
+
+function drawRune(t, alpha) {
+  if (alpha <= 0) return;
+  const cx = L.heroX, cy = L.heroFeetY - L.heroH * 0.48;
+  ctx.save(); ctx.translate(cx, cy); ctx.globalAlpha = alpha; ctx.globalCompositeOperation = 'lighter';
+  const gold = 'rgba(255,196,70,0.9)';
+  ctx.strokeStyle = gold; ctx.fillStyle = gold;
+  ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(0, 0, 430, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 395, 0, Math.PI * 2); ctx.stroke();
+  ctx.save(); ctx.rotate(t * 0.4);
+  for (let i = 0; i < 16; i++) { // rune glyphs
+    ctx.save(); ctx.rotate(i / 16 * Math.PI * 2); ctx.translate(0, -412);
+    ctx.fillRect(-9, -9, 18, 18); ctx.clearRect(-3, -3, 6, 6);
+    ctx.restore();
+  }
+  ctx.restore();
+  ctx.save(); ctx.rotate(-t * 0.6); // inner hexagram
+  ctx.lineWidth = 4;
+  for (let k = 0; k < 2; k++) { ctx.beginPath(); for (let i = 0; i < 3; i++) { const a = (i / 3 + k / 6) * Math.PI * 2; const p = [Math.cos(a) * 330, Math.sin(a) * 330]; i ? ctx.lineTo(...p) : ctx.moveTo(...p); } ctx.closePath(); ctx.stroke(); }
+  ctx.restore();
+  ctx.restore();
+}
+
+function drawFlamePillar(t, alpha) {
+  if (alpha <= 0) return;
+  const cx = L.heroX, base = L.heroFeetY;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  flames.forEach((f, i) => {
+    const k = (t * f.sp + f.ph) % 1;           // 0 = born at base, 1 = gone at top
+    const y = base - k * 900;
+    const x = cx + f.ox * 380 * (1 - k * 0.6) + Math.sin(t * 6 + i) * 20;
+    const r = (120 - k * 90) * f.w;
+    const a = alpha * (1 - k) * 0.55;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(255,${200 - k * 120 | 0},${80 - k * 80 | 0},${a})`); g.addColorStop(1, 'rgba(120,10,0,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.restore();
+}
+
+function heroRect(t, extraScale = 1) {
+  const hero = IMG.hero; const h = L.heroH * extraScale * (1 + 0.012 * Math.sin(t * 3)), w = hero.width / hero.height * h;
+  return { x: L.heroX - w / 2, y: L.heroFeetY - h, w, h };
+}
+
+function drawHero(t) {
+  if (t < T.explode + 0.15) return;
+  const ap = easeOut(prog(t, T.explode + 0.15, T.explode + 0.8));
+  if (t < T.reveal) { // silhouette phase
+    const r = heroRect(t, lerp(0.86, 1.0, easeOut(prog(t, T.explode + 0.15, T.reveal))));
+    ctx.save(); ctx.globalAlpha = ap;
+    ctx.globalCompositeOperation = 'lighter'; ctx.filter = 'blur(18px)';
+    ctx.drawImage(heroGlow, r.x - 10, r.y - 10, r.w + 20, r.h + 20);
+    ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(heroSil, r.x, r.y, r.w, r.h);
+    ctx.restore();
+    return;
+  }
+  const r = heroRect(t);
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.filter = 'blur(26px)'; ctx.globalAlpha = 0.55 + 0.15 * Math.sin(t * 7);
+  ctx.drawImage(heroGlow, r.x - 20, r.y - 20, r.w + 40, r.h + 40); ctx.restore();
+  ctx.drawImage(IMG.hero, r.x, r.y, r.w, r.h);
+  const wk = 1 - prog(t, T.reveal, T.reveal + 0.45);
+  if (wk > 0) { ctx.save(); ctx.globalAlpha = wk; ctx.drawImage(heroWhite, r.x, r.y, r.w, r.h); ctx.restore(); }
+}
+
+function drawStamp(img, cx, cy, scale, alpha) {
+  if (alpha <= 0) return;
+  ctx.save(); ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = false;
+  const w = img.width * scale, h = img.height * scale;
+  ctx.drawImage(img, cx - w / 2, cy - h / 2, w, h); ctx.restore();
+}
+
+function shakeAt(t, t0, dur, amp) {
+  const k = 1 - prog(t, t0, t0 + dur); if (t < t0 || k <= 0) return [0, 0];
+  const r = rng(Math.floor(t * 90) + 13); return [(r() - 0.5) * amp * k * 2, (r() - 0.5) * amp * k * 2];
+}
+
+// ---------- main ----------
+window.drawFrame = function (t) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+
+  if (t < T.toLogo + 0.15) {
+    // ---------------- reveal scene ----------------
+    let zoom = lerp(1.0, 1.10, easeOut(prog(t, 0, T.explode)));
+    zoom = lerp(zoom, 1.03, easeOut(prog(t, T.explode, T.explode + 0.6)));
+    zoom += 0.06 * easeIn(prog(t, T.toLogo - 0.4, T.toLogo + 0.15)); // punch-in into the transition
+    let [sx, sy] = [0, 0];
+    const heat = prog(t, T.crack1, T.explode);
+    if (t > T.crack1 && t < T.explode) { const r = rng(Math.floor(t * 45)); sx = (r() - 0.5) * 12 * heat; sy = (r() - 0.5) * 12 * heat; }
+    const s1 = shakeAt(t, T.explode, 0.7, 34), s2 = shakeAt(t, T.reveal, 0.5, 26);
+    sx += s1[0] + s2[0]; sy += s1[1] + s2[1];
+    ctx.setTransform(zoom, 0, 0, zoom, L.focusX * (1 - zoom) + sx, L.focusY * (1 - zoom) + sy);
+
+    drawBG(t, 0.15 - 0.15 * prog(t, T.explode, T.explode + 0.3));
+    // red heat grade
+    const red = 0.28 * heat + (t >= T.explode ? 0.22 : 0);
+    if (red > 0) { ctx.save(); ctx.globalCompositeOperation = 'overlay'; ctx.fillStyle = `rgba(255,40,0,${red})`; ctx.fillRect(-100, -100, W + 200, H + 200); ctx.restore(); }
+
+    drawRays(t, L.coreX, L.coreY, prog(t, T.crack2, T.explode) * (t < T.explode + 0.4 ? 1 : 0));
+    if (t >= T.explode) {
+      const rk = easeOut(prog(t, T.explode + 0.1, T.explode + 0.9));
+      drawRune(t, rk * (0.75 + 0.25 * Math.sin(t * 4)));
+      drawFlamePillar(t, prog(t, T.explode, T.explode + 0.3) * (t < T.reveal ? 1 : 0.65));
+      // explosion fireball
+      const fk = prog(t, T.explode, T.explode + 0.9);
+      if (fk < 1) radial(L.coreX, L.coreY, 200 + 1300 * easeOut(fk), [[0, `rgba(255,240,190,${1 - fk})`], [0.35, `rgba(255,120,20,${0.85 * (1 - fk)})`], [1, 'rgba(120,0,0,0)']]);
+    }
+    if (t < T.explode) drawCore(t);
+    drawHero(t);
+    drawShards(t);
+    drawSparks(t, T.explode, L.coreX, L.coreY);
+    drawSparks(t, T.reveal, L.heroX, L.heroFeetY - 420, 0.7);
+    drawEmbers(t, 0.5 + 0.5 * prog(t, T.crack1, T.explode));
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // name card
+    if (t >= T.reveal) {
+      const nk = prog(t, T.reveal, T.reveal + 0.22);
+      const sc = lerp(2.4, 1, easeOut(nk));
+      const [nx, ny] = shakeAt(t, T.reveal + 0.22, 0.3, 10);
+      // dark band for legibility
+      ctx.save(); const g = ctx.createLinearGradient(0, 820, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(10,0,0,0.75)'); ctx.fillStyle = g; ctx.fillRect(0, 820, W, H - 820); ctx.restore();
+      drawStamp(nameTxt, W / 2 + nx, 935 + ny, sc, nk);
+      drawStamp(subTxt, W / 2, 1035, 1, prog(t, T.reveal + 0.35, T.reveal + 0.7));
+    }
+    // flashes
+    const flash = Math.max(1 - prog(t, T.explode, T.explode + 0.35), 0) * (t >= T.explode ? 1 : 0)
+                + Math.max(1 - prog(t, T.reveal, T.reveal + 0.3), 0) * (t >= T.reveal ? 0.85 : 0);
+    if (flash > 0) { ctx.fillStyle = `rgba(255,240,215,${clamp(flash)})`; ctx.fillRect(0, 0, W, H); }
+    // whiteout into the logo
+    const wo = easeIn(prog(t, T.toLogo - 0.3, T.toLogo + 0.05));
+    if (wo > 0) { ctx.fillStyle = `rgba(255,200,120,${wo})`; ctx.fillRect(0, 0, W, H); }
+    // fade in from black
+    const fin = 1 - prog(t, 0, 0.6);
+    if (fin > 0) { ctx.fillStyle = `rgba(0,0,0,${fin})`; ctx.fillRect(0, 0, W, H); }
+  }
+
+  if (t >= T.toLogo) {
+    // ---------------- logo scene ----------------
+    const lt = t - T.toLogo;
+    const zoom = lerp(1.12, 1.0, easeOut(prog(lt, 0, 2.0)));
+    ctx.setTransform(zoom, 0, 0, zoom, W / 2 * (1 - zoom), H / 2 * (1 - zoom));
+    ctx.filter = 'blur(5px)'; drawBG(t, 0); ctx.filter = 'none';
+    ctx.fillStyle = 'rgba(20,0,0,0.55)'; ctx.fillRect(-100, -100, W + 200, H + 200);
+    radial(W / 2, H / 2 - 40, 800, [[0, 'rgba(255,110,20,0.45)'], [1, 'rgba(0,0,0,0)']]);
+    drawEmbers(t, 1);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const lk = prog(lt, 0.1, 0.45);
+    const [lx, ly] = shakeAt(t, T.toLogo + 0.45, 0.35, 12);
+    // flames licking the top of the logo
+    drawLogoFlames(t, lk);
+    drawSparks(t, T.toLogo + 0.45, W / 2, 440, 0.8);
+    drawStamp(logoTxt, W / 2 + lx, 440 + ly, lerp(1.6, 1, easeOutBack(lk)), lk);
+    drawStamp(tagTxt, W / 2, 625, 1, prog(lt, 0.6, 0.9));
+    drawStamp(heroTagTxt, W / 2, 715, 1, prog(lt, 0.85, 1.15));
+    // flash off the whiteout
+    const fl = 1 - prog(lt, 0.05, 0.4);
+    if (fl > 0) { ctx.fillStyle = `rgba(255,200,120,${fl})`; ctx.fillRect(0, 0, W, H); }
+    const fo = prog(t, T.end - 0.35, T.end);
+    if (fo > 0) { ctx.fillStyle = `rgba(0,0,0,${fo})`; ctx.fillRect(0, 0, W, H); }
+  }
+};
+
+function drawLogoFlames(t, alpha) {
+  if (alpha <= 0) return;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  const left = W / 2 - logoTxt.width / 2 + 40, right = W / 2 + logoTxt.width / 2 - 40;
+  for (let i = 0; i < 70; i++) {
+    const r = rng(i * 31 + 5); const ox = r(), sp = 0.8 + r() * 1.2, ph = r();
+    const k = (t * sp + ph) % 1;
+    const x = lerp(left, right, ox) + Math.sin(t * 5 + i) * 8;
+    const y = 400 - k * 190;
+    const rad = 60 * (1 - k) + 10;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, `rgba(255,${190 - 110 * k | 0},40,${0.5 * alpha * (1 - k)})`); g.addColorStop(1, 'rgba(120,0,0,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+window.ready = (async () => {
+  await document.fonts.load('900 60px Inter');
+  await document.fonts.load('italic 900 60px Inter');
+  const [bg, core, hero] = await Promise.all(['assets/bg.png', 'assets/core.png', 'assets/hero.png'].map(loadImg));
+  IMG = { bg, core, hero };
+  IMG.coreHot = tinted(core, 'rgba(255,90,10,1)');
+  heroSil = tinted(hero, '#0a0203');
+  heroGlow = tinted(hero, '#ff6a10');
+  heroWhite = tinted(hero, '#fff6e0');
+  const fire = [[0, '#fff6b0'], [0.35, '#ffcc33'], [0.7, '#ff7a10'], [1, '#d81e05']];
+  nameTxt = pixelText('RYUKA', { size: 170, px: 5, italic: true, grad: fire, outline: 10, outlineColor: '#5a0a00', outline2: 8, outline2Color: '#000', spacing: 10, shine: true });
+  subTxt = pixelText('THE INFERNO FIST', { size: 46, px: 3, weight: 800, color: '#ffe2a8', outline: 5, outlineColor: '#2a0500', spacing: 14 });
+  logoTxt = pixelText('BLAZEBORN', { size: 250, px: 6, italic: true, grad: fire, outline: 14, outlineColor: '#6b0c00', outline2: 12, outline2Color: '#000', spacing: 6, shine: true });
+  tagTxt = pixelText('—  INFERNO UPDATE  —', { size: 58, px: 3, weight: 800, color: '#ffd27a', outline: 6, outlineColor: '#2a0500', spacing: 16 });
+  heroTagTxt = pixelText('NEW HERO: RYUKA', { size: 40, px: 3, weight: 800, color: '#ffffff', outline: 5, outlineColor: '#4a0800', spacing: 12 });
+  return true;
+})();
+</script>
+</body>
+</html>
