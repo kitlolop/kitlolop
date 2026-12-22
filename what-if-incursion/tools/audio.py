@@ -67,7 +67,7 @@ meter=pyln.Meter(SR); g=-14-meter.integrated_loudness(mix)
 def measure(f):
     o=subprocess.run(['ffmpeg','-hide_banner','-i',f,'-af','ebur128=peak=true','-f','null','-'],capture_output=True,text=True).stderr.split('Summary:')[1]
     return float(re.search(r'I:\s+(-?[\d.]+)',o)[1]),float(re.search(r'Peak:\s+(-?[\d.]+)',o)[1])
-ceil=-2.4
+ceil=-2.9   # room for AAC overshoot, so the encoded files stay under -2.2
 for _ in range(6):
     subprocess.run(['ffmpeg','-v','error','-y','-i','build/mix_raw.wav','-af',f'volume={g}dB,aresample=192000,alimiter=limit={10**(ceil/20)}:attack=4:release=80:level=0,aresample={SR}','-c:a','pcm_s24le','build/master_audio.wav'],check=True)
     I,P=measure('build/master_audio.wav')
