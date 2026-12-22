@@ -8,7 +8,7 @@ let errors=0; const t0=Date.now();
 async function worker(){
   const br=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
   const p=await br.newPage({viewport:{width:1920,height:1080}}); p.on('pageerror',e=>{errors++;console.error('ERR',String(e));});
-  await p.goto('file://'+path.resolve('index.html')+'?render'); await p.waitForFunction('window.READY',null,{timeout:120000});
+  await p.goto('file://'+path.resolve(process.env.PAGE||'index.html')+'?render'); await p.waitForFunction('window.READY',null,{timeout:120000});
   while(todo.length){ const s=todo.shift(), f=`${out}/s${String(s).padStart(2,'0')}`, a=Date.now();
     const ff=spawn('ffmpeg',['-y','-v','error','-f','image2pipe','-framerate',String(fps),'-c:v','mjpeg','-i','-','-c:v','libx264','-preset','veryfast','-crf','6','-pix_fmt','yuv444p',f+'.part.mkv'],{stdio:['pipe','inherit','inherit']});
     for(let i=0;i<fps;i++){ const d=await p.evaluate(t=>{renderFrame(t);return document.getElementById('c').toDataURL('image/jpeg',.98);},s+i/fps);

@@ -4,3 +4,6 @@ build/master_audio.wav
 *.mp4
 *.mkv
 __pycache__/
+build_th/mix_raw.wav
+build_th/master_audio.wav
+build_th/frames*/

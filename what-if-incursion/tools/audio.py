@@ -1,15 +1,16 @@
 """Mix: narration + CC0 music 7 dB under it (+5 dB on the title, ends with the video) + CC0 effects,
 each peak aligned to its animation frame, 4-10 dB under the narration. Master: gain + limiter, -14 LUFS, true peak -2.2 dB."""
-import json, re, subprocess, numpy as np, soundfile as sf, pyloudnorm as pyln
+import json, re, subprocess, sys, numpy as np, soundfile as sf, pyloudnorm as pyln
 from scipy.signal import butter, sosfiltfilt, resample
 SR,FPS,END=48000,60,60.0; N=int(SR*END)
 def load(f,ch=1):
     a=np.frombuffer(subprocess.run(['ffmpeg','-v','error','-i',f,'-f','f32le','-ac',str(ch),'-ar',str(SR),'-'],capture_output=True,check=True).stdout,np.float32)
     return a.reshape(-1,ch) if ch>1 else a.copy()
-W=json.load(open('build/words.json'))
+TH=sys.argv[1:]==['th']; B='build_th' if TH else 'build'   # python tools/audio.py [th]
+W=json.load(open(B+'/words.json'))
 def at(l,w): return next(x['s'] for x in W['words'] if x['line']==l and x['w'].lower()==w.lower())
 src=open('src/index.src.html').read()   # same names as the animation timeline
-T={k:at(int(l),w) for k,l,w in re.findall(r"(\w+):at\((\d+),'([^']+)'\)",src)}; T['title']=W['duration']+.36
+T=dict(W['T']) if TH else {k:at(int(l),w) for k,l,w in re.findall(r"(\w+):at\((\d+),'([^']+)'\)",src)}; T['title']=W['duration']+.36
 lp=lambda x,f:sosfiltfilt(butter(2,f,'low',fs=SR,output='sos'),x); hp=lambda x,f:sosfiltfilt(butter(2,f,'high',fs=SR,output='sos'),x)
 def fx(f,slow=1,low=None,rev=False,high=None):
     x=load('audio/'+f); x=resample(x,int(len(x)*slow)) if slow!=1 else x
@@ -41,7 +42,7 @@ E=[ # name, sound, dB under narration, times (peak lands on the frame)
  ('incoming',fx('swish-9.wav',8,3000,True),7,[T['hit']-.12]),('hit',fx(BOOM,2.2,1900),4,[T['hit']+.03]),
  ('gather',fx('swish-9.wav',14,2600,True),9,[T['moon']-.1]),('moon',fx('complete.ogg',1),9,[T['moon']+.1]),
 ]
-vo=load('build/vo_48k.wav'); vo=hp(vo,70); vo=np.pad(vo,(0,max(0,N-len(vo))))[:N]
+vo=load(B+'/vo_48k.wav'); vo=hp(vo,70); vo=np.pad(vo,(0,max(0,N-len(vo))))[:N]
 rms=lambda x:np.sqrt(np.mean(x**2)+1e-12); act=lambda x:x[np.convolve(np.abs(x),np.ones(960)/960,'same')>.06*np.abs(x).max()]
 VR=rms(act(vo)); sfx=np.zeros((N,2)); rep=[]
 for k,(name,s,db,times) in enumerate(E):
@@ -62,21 +63,23 @@ e10=np.sqrt(np.convolve((m**2).mean(1),np.ones(480)/480,'same'))+1e-9; cap=VR*10
 m*=np.convolve(np.minimum(1,cap/e10),np.hanning(1441)/np.hanning(1441).sum(),'same')[:,None]
 duck=duck*(1-.45*np.clip(np.interp(tt,[T['contact']-.35,T['contact']-.1,T['contact']+.5,T['contact']+1.3],[0,1,1,0]),0,1))   # breath before the contact
 m*=((1+(10**(5/20)-1)*np.clip((tt-T['title']+.2)/.5,0,1))*duck)[:,None]
-mix=np.stack([vo,vo],1)+sfx+m; sf.write('build/mix_raw.wav',mix.astype(np.float32),SR,subtype='FLOAT')
+mix=np.stack([vo,vo],1)+sfx+m; sf.write(B+'/mix_raw.wav',mix.astype(np.float32),SR,subtype='FLOAT')
 meter=pyln.Meter(SR); g=-14-meter.integrated_loudness(mix)
 def measure(f):
     o=subprocess.run(['ffmpeg','-hide_banner','-i',f,'-af','ebur128=peak=true','-f','null','-'],capture_output=True,text=True).stderr.split('Summary:')[1]
     return float(re.search(r'I:\s+(-?[\d.]+)',o)[1]),float(re.search(r'Peak:\s+(-?[\d.]+)',o)[1])
 ceil=-2.9   # room for AAC overshoot, so the encoded files stay under -2.2
 for _ in range(6):
-    subprocess.run(['ffmpeg','-v','error','-y','-i','build/mix_raw.wav','-af',f'volume={g}dB,aresample=192000,alimiter=limit={10**(ceil/20)}:attack=4:release=80:level=0,aresample={SR}','-c:a','pcm_s24le','build/master_audio.wav'],check=True)
-    I,P=measure('build/master_audio.wav')
+    subprocess.run(['ffmpeg','-v','error','-y','-i',B+'/mix_raw.wav','-af',f'volume={g}dB,aresample=192000,alimiter=limit={10**(ceil/20)}:attack=4:release=80:level=0,aresample={SR}','-c:a','pcm_s24le',B+'/master_audio.wav'],check=True)
+    I,P=measure(B+'/master_audio.wav')
     if abs(I+14)<.1 and P<=-2.2: break
     g+=-14-I; ceil-=max(0,P+2.25)
 print('master',I,'LUFS, true peak',P,'| music tail dB (last 5 s, backwards)',tail)
 db=lambda x:round(20*np.log10(rms(x)),1); sl=lambda a,b:slice(int(a*SR),int(b*SR))
 print('VO active rms',round(20*np.log10(VR),1),'music under VO',db(m[sl(2,55)]),'sfx peak region at contact',db(sfx[sl(T['contact'],T['contact']+.4)]))
 for l in range(15):   # narration must stay on top of everything else
-    a=min(x['s'] for x in W['words'] if x['line']==l); b=max(x['s'] for x in W['words'] if x['line']==l)+.3; print(l,'vo',db(vo[sl(a,b)]),'sfx+music',db((sfx+m)[sl(a,b)].mean(1)),end=' | ')
+    if TH: a=W['lines'][l]; b=(W['lines']+[W['duration']])[l+1]-.2
+    else: a=min(x['s'] for x in W['words'] if x['line']==l); b=max(x['s'] for x in W['words'] if x['line']==l)+.3
+    print(l,'vo',db(vo[sl(a,b)]),'sfx+music',db((sfx+m)[sl(a,b)].mean(1)),end=' | ')
 
 print('\nmusic per second 53-59',[db(m[sl(i,i+1)]) for i in range(53,60)],'final 0.5 s',db(m[sl(59.5,60)]),'loudest music 10 ms',round(20*np.log10(np.sqrt(np.convolve((m**2).mean(1),np.ones(480)/480,'same')).max()),1))

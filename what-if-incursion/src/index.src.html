@@ -17,7 +17,7 @@ body.render #ui{display:none}
 /* ==== data (inlined at build) ==== */
 const WORDS=/*@WORDS@*/null;
 const GEO=/*@GEO@*/null;
-const FONT_B64='/*@FONT@*/';
+const FONT_B64='/*@FONT@*/', FONT_TH=/*@FONT_TH@*/null;
 
 /* ==== constants ==== */
 const W=1920,H=1080, CY='#8fd8e6', GOLD='#ffd98a', WHITE='#ffffff';
@@ -41,7 +41,8 @@ function rng(seed){let s=(seed>>>0)||1;return()=>{s^=s<<13;s>>>=0;s^=s>>>17;s^=s
 const fmt=n=>Math.round(n).toLocaleString('en-US');
 
 /* ==== word-locked timeline ==== */
-function at(line,word,n=0){const ws=WORDS.words.filter(w=>w.line===line&&w.w.toLowerCase()===word.toLowerCase());if(!ws[n])throw new Error('missing word '+line+':'+word);return ws[n].s;}
+const TH=!!WORDS.T;   // Thai build: trigger times come ready-made in WORDS.T, on-screen text from TXT
+function at(line,word,n=0){ if(TH) return NaN; const ws=WORDS.words.filter(w=>w.line===line&&w.w.toLowerCase()===word.toLowerCase());if(!ws[n])throw new Error('missing word '+line+':'+word);return ws[n].s;}
 const T={
  appeared:at(0,'appeared'), marvel:at(1,'Marvel'), incursion:at(1,'incursion'), two:at(1,'two'), colliding:at(1,'colliding'),
  comics:at(2,'comics'), eight:at(2,'eight'), hold:at(3,'Hold'), fist:at(3,'fist'), look:at(3,'look'), big:at(3,'big'),
@@ -53,6 +54,7 @@ const T={
  twoE:at(11,'two'), melt:at(11,'melt'), oneE:at(11,'one'), okay:at(12,'Okay'), breathe:at(12,'breathe'), other:at(12,'Other'), exist:at(12,'exist'),
  but:at(13,'But'), mars:at(13,'Mars-sized'), hit:at(13,'hit'), and14:at(14,'And'), wreck:at(14,'wreckage'), still:at(14,'Still'), sky:at(14,'sky'), moon:at(14,'Moon'),
 };
+if(TH){ Object.assign(T,WORDS.T); for(const k in T) if(!(T[k]>=0)) throw new Error('missing trigger '+k); }
 T.vo=WORDS.duration; T.title=T.vo+0.36; T.end=60;
 const RW=0.8;                    // rewind on "breathe"
 /* ==== physics (two equal Earths, at rest when they appear, contact 8 h later) ==== */
@@ -106,25 +108,30 @@ function camera(t){
 const toS=(c,x,y)=>({x:(x-c.x)*c.z+W/2+c.sx,y:(y-c.y)*c.z+H/2+c.sy});
 const rg=seed=>{const r=rng(seed*2654435+97);for(let i=0;i<6;i++)r();return r;};   // warmed-up generator: neighbouring seeds are independent
 /* ==== fonts / text ==== */
-function font(size,weight=700,spacing=4){g.font=`${weight} ${size}px Fredoka`; g.letterSpacing=spacing+'px';}
-function tw(text,size,weight=700,spacing=4){font(size,weight,spacing);return g.measureText(text).width-spacing;}
+const TXT={"COMIC PREMISE": "จากคอมิก", "REAL PHYSICS": "ฟิสิกส์จริง", "IN THE COMICS": "ในคอมิก", "LEADING THEORY": "ทฤษฎีหลักในปัจจุบัน", "INCURSION": "อินเคอร์ชัน", "2 UNIVERSES + 1 CONTACT POINT": "2 จักรวาล + 1 จุดปะทะ", "TIME TO CONTACT": "เวลาก่อนปะทะ", "OUR MODEL: STARTS AT REST, HITS IN 8 HOURS": "โมเดลของเรา: เริ่มจากหยุดนิ่ง ชนใน 8 ชั่วโมง", "CLOSING SPEED": "ความเร็วเข้าหากัน", "DISTANCES NOT TO SCALE": "ระยะห่างไม่ตรงตามสัดส่วนจริง", "TIDAL PULL VS THE MOON'S": "แรงน้ำขึ้นน้ำลง เทียบกับดวงจันทร์", "HOURS LATER": "หลายชั่วโมงต่อมา", "COASTS FLOODED": "น้ำท่วมชายฝั่ง", "CRUST BREAKING": "เปลือกโลกเริ่มแตก", "BOTH UNIVERSES END": "ทั้งสองจักรวาลดับสูญ", "2 EARTHS": "โลก 2 ใบ", "1 MOLTEN PLANET": "ดาวหลอมเหลว 1 ดวง", "NO EVIDENCE SO FAR": "ยังไม่มีหลักฐาน", "STILL IN OUR SKY": "ยังลอยอยู่บนฟ้า", "THE MOON": "ดวงจันทร์", "18× WIDER": "ดูกว้างเป็น 18 เท่า", "THAN THE MOON": "ของดวงจันทร์", "YOUR WEIGHT": "น้ำหนักคุณ", "GRAVITY": "แรงโน้มถ่วง", "MOON": "ดวงจันทร์", "MARS-SIZED": "ดาวเคราะห์", "WORLD": "ขนาดเท่าดาวอังคาร", "YOU": "คุณ", "WHAT IF AN INCURSION": "ถ้าอินเคอร์ชัน", "WAS REAL": "เกิดขึ้นจริง", "VIDEO BY KANREN_G": "วิดีโอโดย KANREN_G", " KM/H": " กม./ชม.", "×": " เท่า"};
+const tr=s=>TH&&TXT[s]||s, isTh=s=>/[\u0E00-\u0E7F]/.test(s);   // Thai needs whole clusters, no tracking and more height for tone marks
+const seg=TH?new Intl.Segmenter('th',{granularity:'grapheme'}):null, chars=s=>seg?[...seg.segment(s)].map(x=>x.segment):[...s];
+function font(size,weight=700,spacing=4){g.font=`${weight} ${size}px Fredoka${TH?',Mitr':''}`; g.letterSpacing=spacing+'px';}
+// Thai letters read smaller than Fredoka capitals at the same size, small labels most of all
+const ts=(text,size)=>isTh(tr(text))?size*(size<40?1.42:1.2):size;
+function tw(text,size,weight=700,spacing=4){size=ts(text,size); text=tr(text); if(isTh(text)) spacing=0; font(size,weight,spacing);return g.measureText(text).width-spacing;}
 function capsule(ctx,x,y,w,h,r){r=Math.min(r,h/2,w/2);ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
 // text line that slides up 1.3x its height through a clip (ease-out-quint); exits upward
 function slideText(t,text,cx,base,size,color,weight,spacing,tIn,tOut,align='center'){
-  const h=size*1.12, ui=easeOutQuint((t-tIn)/.55), uo=tOut==null?0:easeInCubic((t-tOut)/.32);
+  const w=tw(text,size,weight,spacing); size=ts(text,size); text=tr(text); const th=isTh(text), up=th?1.25:.92, dn=th?.42:.38; if(th) spacing=0;
+  const h=size*(th?1.45:1.12), ui=easeOutQuint((t-tIn)/.55), uo=tOut==null?0:easeInCubic((t-tOut)/.32);
   if(ui<=0||uo>=1) return 0;
-  const w=tw(text,size,weight,spacing);
   const x=align==='center'?cx-w/2:cx;
-  g.save(); g.beginPath(); g.rect(x-size,base-size*0.92,w+2*size,h+size*0.18); g.clip();
+  g.save(); g.beginPath(); if(th) g.rect(x-size,base-size*up,w+2*size,size*(up+dn)); else g.rect(x-size,base-size*0.92,w+2*size,h+size*0.18); g.clip();
   g.fillStyle=color; g.textAlign='left'; g.textBaseline='alphabetic'; font(size,weight,spacing);
   g.fillText(text,x,base+(1-ui)*1.3*h-uo*1.3*h);
   g.restore(); return w;
 }
 function arcText(t,text,cx,cy,r,a0,size,color,tIn,alpha=1){
-  font(size,700,0); g.save(); g.globalAlpha=alpha; g.fillStyle=color; g.textAlign='center'; g.textBaseline='alphabetic';
+  size=ts(text,size); text=tr(text); font(size,700,0); g.save(); g.globalAlpha=alpha; g.fillStyle=color; g.textAlign='center'; g.textBaseline='alphabetic';
   g.beginPath(); g.arc(cx,cy,r+size*1.5,0,Math.PI*2); g.arc(cx,cy,r+2,0,Math.PI*2,true); g.clip();
   let a=a0; const sp=5;
-  [...text].forEach((ch,i)=>{const w=g.measureText(ch).width+sp, da=w/r, u=easeOutQuint((t-tIn-i*.03)/.55);
+  chars(text).forEach((ch,i)=>{const w=g.measureText(ch).width+sp, da=w/r, u=easeOutQuint((t-tIn-i*.03)/.55);
     const rr=r+6-(1-u)*1.3*size; const m=a+da/2;
     g.save(); g.translate(cx+Math.cos(m)*rr,cy+Math.sin(m)*rr); g.rotate(m+Math.PI/2); g.fillText(ch,0,0); g.restore(); a+=da;});
   g.restore();
@@ -316,12 +323,12 @@ function ringShock(x,y,R,dt,col='190,240,255',k=3.2){ if(dt<=0||dt>1.3) return; 
   for(const [d,m] of [[0,1],[.12,.6]]){ const u=clamp((dt-d)/1.05); if(u<=0||u>=1) continue; g.strokeStyle=`rgba(${col},${(1-u)*.8*m})`; g.lineWidth=R*.09*(1-u)+2; g.beginPath(); g.arc(x,y,R*(1.05+k*easeOutCubic(u)),0,6.2832); g.stroke(); } g.restore(); }
 function glow(x,y,r,col,a){ if(a<=0||r<=0) return; g.save(); g.globalCompositeOperation='lighter'; const q=g.createRadialGradient(x,y,0,x,y,r); q.addColorStop(0,`rgba(${col},${a})`); q.addColorStop(.35,`rgba(${col},${a*.45})`); q.addColorStop(1,`rgba(${col},0)`); g.fillStyle=q; g.fillRect(x-r,y-r,2*r,2*r); g.restore(); }
 function monoVal(t,text,x,y,size,col,tIn){ // fixed-advance digits so live counters do not jitter
-  font(size,700,0); const dw=Math.max(...'0123456789'.split('').map(d=>g.measureText(d).width))+3, adv=[...text].map(ch=>/\d/.test(ch)?dw:g.measureText(ch).width+4), w=adv.reduce((a,b)=>a+b,0);
-  const u=easeOutQuint((t-tIn)/.55); g.save(); g.beginPath(); g.rect(x-w/2-10,y-size,w+20,size*1.25); g.clip(); g.fillStyle=col; g.textAlign='center'; g.textBaseline='alphabetic'; let X=x-w/2; [...text].forEach((ch,i)=>{g.fillText(ch,X+adv[i]/2,y+(1-u)*1.3*size);X+=adv[i];}); g.restore(); return w; }
+  font(size,700,0); const dw=Math.max(...'0123456789'.split('').map(d=>g.measureText(d).width))+3, adv=chars(text).map(ch=>/\d/.test(ch)?dw:g.measureText(ch).width+(isTh(ch)?0:4)), w=adv.reduce((a,b)=>a+b,0);
+  const u=easeOutQuint((t-tIn)/.55); g.save(); g.beginPath(); g.rect(x-w/2-10,y-size,w+20,size*1.25); g.clip(); g.fillStyle=col; g.textAlign='center'; g.textBaseline='alphabetic'; let X=x-w/2; chars(text).forEach((ch,i)=>{g.fillText(ch,X+adv[i]/2,y+(1-u)*1.3*size);X+=adv[i];}); g.restore(); return w; }
 function card(t,t0,t1,x,y,label,val,col=WHITE,o={}){ if(t<t0||t>t1+.4) return; const size=o.size||78, sc=(1+.7*(1-springStep(t-t0,.45,14)))*(1-sstep(t1,t1+.35,t)*.3)*(1+(o.pop||0)), al=clamp((t-t0)/.08)*(1-sstep(t1,t1+.35,t));
-  const lw=tw(label,24,600,5); font(size,700,0); const dw=g.measureText('0').width+4, vw=[...(o.widest||val)].reduce((a,ch)=>a+(/\d/.test(ch)?dw:g.measureText(ch).width+4),0), bw=Math.max(lw,vw)+90, bh=size+76;
+  const lw=tw(label,24,600,5); font(size,700,0); const dw=g.measureText('0').width+4, vw=chars(o.widest||val).reduce((a,ch)=>a+(/\d/.test(ch)?dw:g.measureText(ch).width+(isTh(ch)?0:4)),0), bw=Math.max(lw,vw)+90, bh=size+(TH?92:76);
   g.save(); g.translate(x,y); g.scale(sc,sc); g.translate(-x,-y); g.globalAlpha=al; g.fillStyle='rgba(6,20,40,.62)'; capsule(g,x-bw/2,y-bh/2,bw,bh,bh/2); g.fill();
-  slideText(t,label,x,y-bh/2+42,24,CY,600,5,t0+.03,t1); monoVal(t,val,x,y+bh/2-26,size,col,t0+.07); g.restore(); }
+  slideText(t,label,x,y-bh/2+(TH?48:42),24,CY,600,5,t0+.03,t1); monoVal(t,val,x,y+bh/2-26,size,col,t0+.07); g.restore(); }
 function tag(t,t0,t1,text,col){ if(t<t0||t>t1+.4) return; const w=tw(text,26,600,5)+60, a=clamp((t-t0)/.12)*(1-sstep(t1+.02,t1+.3,t)), x=60,y=88, k=springStep(t-t0,.5,15); g.save(); g.globalAlpha=a; g.fillStyle='rgba(6,20,40,.62)'; capsule(g,x,y-32,w*(.7+.3*k),58,29); g.fill(); g.fillStyle=col; g.beginPath(); g.arc(x+27,y-3,7+1.5*Math.sin(t*5),0,6.2832); g.fill(); g.restore(); slideText(t,text,x+46,y+6,26,col,600,4,t0+.05,t1,'left'); }
 function youSign(t,x,y,t0,t1,col,mirror,look){ if(t<t0||t>t1+.4) return; const drop=-120*(1-springStep(t-t0,.45,14)), sq=.22*springImp(t-t0-.12,.45,14), out=sstep(t1,t1+.35,t), h=70, w=tw('YOU',42,700,5)+60;
   g.save(); g.globalAlpha=1-out; g.translate(x,y); g.fillStyle=col; g.beginPath(); g.arc(0,0,8,0,6.2832); g.fill(); g.globalAlpha*=.4; g.beginPath(); g.arc(0,0,9+11*(.5+.5*Math.sin(t*5)),0,6.2832); g.fill(); g.globalAlpha=1-out;
@@ -329,11 +336,11 @@ function youSign(t,x,y,t0,t1,col,mirror,look){ if(t<t0||t>t1+.4) return; const d
 function debris(x,y,z,dt,n,seed,sp,life,r0=0){ if(dt<=0||dt>life) return; g.save(); g.globalCompositeOperation='lighter'; for(let i=0;i<n;i++){ const r=rg(seed+i), a=r()*6.28, v=sp*(.25+r()), k=1-Math.exp(-dt*1.6), d=(r0+v*k)*z, f=1-dt/(life*(.5+.5*r())); if(f<=0) continue; const s=(2+r()*7)*z*(.4+f); g.fillStyle=`rgba(255,${150+90*f*r()|0},${80*f|0},${f})`; g.beginPath(); g.arc(x+Math.cos(a)*d,y+Math.sin(a)*d*.9,s,0,6.2832); g.fill(); } g.restore(); }
 // caption: capsule rgb(6,20,40) @62%, sized to the lines that are showing; it springs open when a later line arrives
 function caption(t,t0,t1,lines,cx=960,cy=950){
-  if(t<t0-.05||t>t1+.4) return; const pad=30,gap=12, a=clamp((t-t0)/.1)*(1-sstep(t1+.05,t1+.36,t)); if(a<=0) return;
-  let h=0,w=0; const L=lines.map((l,i)=>{const size=l.size||44, W0=tw(l.text,size,l.weight||700,l.sp||4), k=i===0||(l.t0??t0)-t0<.2?1:clamp(springStep(t-l.t0+.06,.7,18),0,1.05), top=h; h+=(size*1.12+(i?gap:0))*k; w=Math.max(w,lerp(i?0:W0,W0,k)); return {...l,size,y:top+(i?gap*k:0)};});
+  if(t<t0-.05||t>t1+.4) return; const pad=30,gap=TH?18:12, a=clamp((t-t0)/.1)*(1-sstep(t1+.05,t1+.36,t)); if(a<=0) return;
+  let h=0,w=0; const L=lines.map((l,i)=>{const size0=l.size||44, size=ts(l.text,size0), W0=tw(l.text,size0,l.weight||700,l.sp||4), k=i===0||(l.t0??t0)-t0<.2?1:clamp(springStep(t-l.t0+.06,.7,18),0,1.05), top=h; h+=(size*1.12+(i?gap:0))*k; w=Math.max(w,lerp(i?0:W0,W0,k)); return {...l,size0,size,y:top+(i?gap*k:0)};});
   const ib=springStep(t-t0,.55,16), bw=(w+pad*2.4)*(.9+.1*ib), bh=(h+pad*1.1)*(.8+.2*ib);
   g.save(); g.globalAlpha=a; g.fillStyle='rgba(6,20,40,.62)'; capsule(g,cx-bw/2,cy-bh/2,bw,bh,bh/2); g.fill(); capsule(g,cx-bw/2,cy-bh/2,bw,bh,bh/2); g.clip(); g.globalAlpha=1;
-  for(const l of L) slideText(t,l.text,cx,cy-h/2+l.y+l.size*.92,l.size,l.color||WHITE,l.weight||700,l.sp||4,(l.t0??t0)+.04,t1);
+  for(const l of L) slideText(t,l.text,cx,cy-h/2+l.y+l.size*.92,l.size0,l.color||WHITE,l.weight||700,l.sp||4,(l.t0??t0)+.04,t1);
   g.restore(); }
 /* ==== mascot staging: [time,x,y,scale] springs from pose to pose ==== */
 const POSE=[[0,1770,945,1],[T.marvel,1660,890,1],[T.hold-.1,1640,1420,1],[T.right,650,915,1.25],[T.gravity,185,965,.9],[T.one+1,1650,850,1],[T.real,1765,930,1],[T.breathe+.9,1640,880,1],[T.but,1660,890,.95],[T.title,1560,880,1.1]];
@@ -450,7 +457,7 @@ function render(t){
   if(t>T.but+.2&&t<T.hit+.5){ const RT=RE*.53, hitD=RE+RT*.55, u=clamp((t-T.but-.2)/(T.hit-T.but-.2)), x=t<T.hit?lerp(800,hitD,Math.pow(u,1.5)):hitD-90*(t-T.hit), y=t<T.hit?lerp(-190,-40,u):-40, P=toS(c,x,y), al=1-sstep(T.hit,T.hit+.3,t);
     g.save(); g.lineCap='round'; for(let i=0;i<5;i++){ const o=(i-2)*RT*z*.36, q=g.createLinearGradient(P.x,0,P.x+420*z,-90*z); q.addColorStop(0,`rgba(255,180,120,${.34*al})`); q.addColorStop(1,'rgba(255,180,120,0)'); g.strokeStyle=q; g.lineWidth=10*z; g.beginPath(); g.moveTo(P.x,P.y+o); g.lineTo(P.x+(300+60*Math.sin(t*6+i*2))*z,P.y+o-70*z); g.stroke(); } g.restore();
     globe(P.x,P.y,RT*z,{molten:.5,atm:[1.,.6,.4],tint:1,time:t,spin:t*.3,alpha:al,L:LA});
-    if(t<T.hit) { slideText(t,'MARS-SIZED',P.x,P.y-RT*z-46,34,GOLD,700,5,T.mars,T.hit-.12); slideText(t,'WORLD',P.x,P.y-RT*z-14,26,WHITE,600,5,T.mars+.12,T.hit-.12); } }
+    if(t<T.hit) { slideText(t,'MARS-SIZED',P.x,P.y-RT*z-(TH?66:46),34,GOLD,700,5,T.mars,T.hit-.12); slideText(t,'WORLD',P.x,P.y-RT*z-(TH?20:14),26,WHITE,600,5,T.mars+.12,T.hit-.12); } }
   const th=t-T.hit; if(th>0&&th<5){ const I=toS(c,RE*.92,-28); glow(I.x,I.y,RE*z*(1.2+2*Math.exp(-th*2)),'255,200,130',.95*Math.exp(-th*1.1)); ringShock(I.x,I.y,RE*z*.7,th,'255,220,180',4); debris(I.x,I.y,z,th,90,6000,620,3); }
   ring(t,c,true);
   // the Moon
@@ -481,12 +488,12 @@ function overlay(t,A,B,c){
   caption(t,T.incursion,T.comics-.1,[{text:'INCURSION',color:GOLD,size:64,sp:6},{text:'2 UNIVERSES + 1 CONTACT POINT',color:CY,size:32,t0:T.two}],960,930);
   const L=left(t); card(t,T.eight,T.incomics-.15,1590,140,'TIME TO CONTACT',hms(L),t>=T.contact?GOLD:WHITE,{widest:'8:00:00',pop:.12*springImp(t-T.minute,.45,14)+.16*springImp(t-T.contact,.4,14)});
   caption(t,T.eight+.15,T.fist-.5,[{text:'OUR MODEL: STARTS AT REST, HITS IN 8 HOURS',color:WHITE,size:30,weight:600}],960,950);
-  card(t,T.closing,T.it7,1010,860,'CLOSING SPEED',closing(t).toFixed(1)+' KM/H',WHITE,{widest:'00.0 KM/H'});
+  card(t,T.closing,T.it7,1010,860,'CLOSING SPEED',closing(t).toFixed(1)+tr(' KM/H'),WHITE,{widest:'00.0'+tr(' KM/H')});
   caption(t,T.gravity+.7,T.it7+.25,[{text:'DISTANCES NOT TO SCALE',color:CY,size:22,weight:600}],1650,1010);
-  card(t,T.thousands-.05,T.hours+.15,325,250,"TIDAL PULL VS THE MOON'S",fmt(Math.round(8000*easeOutCubic((t-T.thousands)/.9)/100)*100)+'×',t>T.moon7?GOLD:WHITE,{widest:'8,000×'});
+  card(t,T.thousands-.05,T.hours+.15,325,250,"TIDAL PULL VS THE MOON'S",fmt(Math.round(8000*easeOutCubic((t-T.thousands)/.9)/100)*100)+tr('×'),t>T.moon7?GOLD:WHITE,{widest:'8,000'+tr('×')});
   caption(t,T.hours+.05,T.climb+.1,[{text:'HOURS LATER',color:GOLD}],960,950);
   caption(t,T.climb+.25,T.cracks-.12,[{text:'COASTS FLOODED',color:CY}],960,950); caption(t,T.cracks,T.one-.38,[{text:'CRUST BREAKING',color:GOLD}],960,950);
-  card(t,T.speed,T.incomics-.05,960,890,'CLOSING SPEED',fmt(Math.round(lerp(7,37000,easeOutCubic((t-T.speed)/.75))/100)*100)+' KM/H',GOLD,{widest:'37,000 KM/H',size:96});
+  card(t,T.speed,T.incomics-.05,960,890,'CLOSING SPEED',fmt(Math.round(lerp(7,37000,easeOutCubic((t-T.speed)/.75))/100)*100)+tr(' KM/H'),GOLD,{widest:'37,000'+tr(' KM/H'),size:96});
   caption(t,T.both,T.real-.2,[{text:'BOTH UNIVERSES END',color:'#ffb09a',size:48}],960,950);
   caption(t,T.twoE,T.oneE-.45,[{text:'2 EARTHS',color:WHITE,size:48}],960,950); caption(t,T.oneE,T.okay+.3,[{text:'1 MOLTEN PLANET',color:GOLD,size:52}],960,950);
   if(t>T.breathe) rewindIcon(t);
@@ -497,9 +504,9 @@ function overlay(t,A,B,c){
   if(f>.004){ g.fillStyle=`rgba(255,250,240,${Math.min(.95,f)})`; g.fillRect(0,0,W,H); } }
 function rewindIcon(t){ const r0=T.breathe, a=win(t,r0,r0+RW+.15,.1,.2); if(a<=0) return; const s=1+.25*springImp(t-r0,.45,14);
   g.save(); g.globalAlpha=a; g.translate(140,110); g.scale(s,s); g.fillStyle='rgba(6,20,40,.62)'; g.beginPath(); g.roundRect(-70,-40,140,80,40); g.fill(); g.fillStyle=GOLD; const o=((t-r0)*60)%8; for(const dx of [-2,-30]){ g.beginPath(); g.moveTo(dx+28-o,-20); g.lineTo(dx-2-o,0); g.lineTo(dx+28-o,20); g.fill(); } g.restore(); }
-function title(t){ if(t<T.title) return; const u=springStep(t-T.title,.5,12), y=265, a='WHAT IF AN INCURSION', b='WAS REAL', bw=Math.max(tw(a,88,700,6),tw(b,88,700,6))+130, bh=244;
+function title(t){ if(t<T.title) return; const u=springStep(t-T.title,.5,12), y=265, a='WHAT IF AN INCURSION', b='WAS REAL', bw=Math.max(tw(a,88,700,6),tw(b,88,700,6))+130, bh=TH?296:244;
   g.save(); g.globalAlpha=clamp((t-T.title)/.12); g.fillStyle='rgba(6,20,40,.62)'; g.translate(960,y); g.scale(.9+.1*u,.9+.1*u); capsule(g,-bw/2,-bh/2,bw,bh,bh/2); g.fill(); g.restore();
-  slideText(t,a,960,y-14,88,WHITE,700,6,T.title+.05,null); slideText(t,b,960,y+86,88,GOLD,700,6,T.title+.22,null); }
+  slideText(t,a,960,y-(TH?20:14),88,WHITE,700,6,T.title+.05,null); slideText(t,b,960,y+(TH?104:86),88,GOLD,700,6,T.title+.22,null); }
 function credit(t,t0,t1=null){
   if(t<t0||(t1!=null&&t>t1+.5)) return; const txt='VIDEO BY KANREN_G', w=tw(txt,24,600,5)+56, x=60, y=1000;
   g.save(); g.globalAlpha=clamp((t-t0)/.15)*(t1==null?1:1-sstep(t1+.05,t1+.4,t)); g.fillStyle='rgba(6,20,40,.62)'; capsule(g,x,y-30,w*(.7+.3*springStep(t-t0,.5,15)),56,28); g.fill(); g.restore();
@@ -518,6 +525,7 @@ function renderFrame(t){ const d=0.15/60; render(t-d); ga.drawImage(cv,0,0); ren
 window.render=render; window.renderFrame=renderFrame; window.T=T;
 (async()=>{
   const ff=new FontFace('Fredoka',`url(data:font/woff2;base64,${FONT_B64})`,{weight:'300 700'}); await ff.load(); document.fonts.add(ff);
+  if(TH) for(const [w,b] of Object.entries(FONT_TH)){ const f=new FontFace('Mitr',`url(data:font/woff2;base64,${b})`,{weight:w}); await f.load(); document.fonts.add(f); }
   TEX=makeTextures(); initGL(TEX);
   const q=new URLSearchParams(location.search); if(q.has('render')) document.body.classList.add('render');
   const t0=parseFloat(q.get('t')||'0'); render(t0);
