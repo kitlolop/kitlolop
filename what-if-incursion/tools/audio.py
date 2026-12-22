@@ -33,13 +33,13 @@ E=[ # name, sound, dB under narration, times (peak lands on the frame)
  ('cloud wipe',fx('swish-7.wav',6,5000),6,[T['one']+.12]),
  ('scale',fx('pepSound1.mp3',1,2500),8,[T['half']+.15]),('leap',fx('swish-4.wav',4,4500),7,[T['finally']+.2]),
  ('dunk',fx('on.ogg',1),6,[T['dunk']+.03]),('dunk thud',fx(BOOM,.7,1200),7,[T['dunk']+.02]),
- ('contact',fx(BOOM,3.0,1600),2,[T['contact']+.02]),('contact rumble',fx('retro_explosion_05.ogg',3.2,420),4,[T['contact']+.30]),
+ ('contact',fx(BOOM,3.0,1600),-1,[T['contact']+.02]),('contact rumble',fx('retro_explosion_05.ogg',3.2,420),1,[T['contact']+.30]),
  ('die',fx('lowDown.mp3',1.8,1600),5,[T['die']+.12]),('real',fx('swish-7.wav',7,3500,True),9,[T['real']+.1]),
  ('melt',fx('swish-9.wav',13,900),6,[T['melt']+.3]),('one',fx(BOOM,2.2,1300),6,[T['oneE']+.04]),
  ('rewind',fx('swish-7.wav',5,6000,True),6,[T['breathe']+.55]),('rewind tone',fx('phaserDown1.mp3',1.8,2600,True),9,[T['breathe']+.35]),
  ('bubble',fx('pepSound3.mp3',.8),10,[T['other']+i*.09 for i in range(6)]),('pop',fx('rollover4.wav',1.2),9,[T['exist']+i*.05 for i in range(6)]),
  ('incoming',fx('swish-9.wav',8,3000,True),7,[T['hit']-.12]),('hit',fx(BOOM,2.2,1900),4,[T['hit']+.03]),
- ('gather',fx('swish-9.wav',14,2600,True),9,[T['moon']-.1]),('moon',fx('complete.ogg',1),6,[T['moon']+.1]),
+ ('gather',fx('swish-9.wav',14,2600,True),9,[T['moon']-.1]),('moon',fx('complete.ogg',1),9,[T['moon']+.1]),
 ]
 vo=load('build/vo_48k.wav'); vo=hp(vo,70); vo=np.pad(vo,(0,max(0,N-len(vo))))[:N]
 rms=lambda x:np.sqrt(np.mean(x**2)+1e-12); act=lambda x:x[np.convolve(np.abs(x),np.ones(960)/960,'same')>.06*np.abs(x).max()]
@@ -53,11 +53,14 @@ for k,(name,s,db,times) in enumerate(E):
     rep.append(name)
 m=load('audio/ObservingTheStar.ogg',2); L=len(m)
 tail=[round(20*np.log10(rms(m[L-int((i+1)*SR):L-int(i*SR)])),1) for i in range(5)]
-m=m[L-N:].astype(np.float64)                      # last minute of the track, so it closes with the video
+TAIL=int(3.4*SR); m=m[L-N-TAIL:L-TAIL].astype(np.float64)   # last minute of the track minus its long decay: the final chord rings under the title
 env=np.sqrt(np.convolve((m**2).mean(1),np.ones(SR*3)/(SR*3),'same'))+1e-4; m/=np.clip(env,env.max()*.12,None)[:,None]**.6   # even out quiet and loud passages
 tt=np.arange(N)/SR; m*=(np.clip(tt/1.2,0,1)*np.clip((END-tt)/1.3,0,1)**1.3)[:,None]
 m*=VR*10**(-7/20)/rms(m[int(2*SR):int(T['title']*SR)])
 duck=1-.35*np.clip(np.convolve((tt>T['die']+.1)&(tt<T['real']-.05),np.ones(4800)/4800,'same'),0,1)
+e10=np.sqrt(np.convolve((m**2).mean(1),np.ones(480)/480,'same'))+1e-9; cap=VR*10**(1/20)   # tame single loud notes to 1 dB over the voice level
+m*=np.convolve(np.minimum(1,cap/e10),np.hanning(1441)/np.hanning(1441).sum(),'same')[:,None]
+duck=duck*(1-.45*np.clip(np.interp(tt,[T['contact']-.35,T['contact']-.1,T['contact']+.5,T['contact']+1.3],[0,1,1,0]),0,1))   # breath before the contact
 m*=((1+(10**(5/20)-1)*np.clip((tt-T['title']+.2)/.5,0,1))*duck)[:,None]
 mix=np.stack([vo,vo],1)+sfx+m; sf.write('build/mix_raw.wav',mix.astype(np.float32),SR,subtype='FLOAT')
 meter=pyln.Meter(SR); g=-14-meter.integrated_loudness(mix)
@@ -75,3 +78,5 @@ db=lambda x:round(20*np.log10(rms(x)),1); sl=lambda a,b:slice(int(a*SR),int(b*SR
 print('VO active rms',round(20*np.log10(VR),1),'music under VO',db(m[sl(2,55)]),'sfx peak region at contact',db(sfx[sl(T['contact'],T['contact']+.4)]))
 for l in range(15):   # narration must stay on top of everything else
     a=min(x['s'] for x in W['words'] if x['line']==l); b=max(x['s'] for x in W['words'] if x['line']==l)+.3; print(l,'vo',db(vo[sl(a,b)]),'sfx+music',db((sfx+m)[sl(a,b)].mean(1)),end=' | ')
+
+print('\nmusic per second 53-59',[db(m[sl(i,i+1)]) for i in range(53,60)],'final 0.5 s',db(m[sl(59.5,60)]),'loudest music 10 ms',round(20*np.log10(np.sqrt(np.convolve((m**2).mean(1),np.ones(480)/480,'same')).max()),1))

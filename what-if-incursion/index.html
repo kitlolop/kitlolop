@@ -76,7 +76,7 @@ function sepPx(t){
   if(t<T.real) return 350-70*easeOutCubic((t-T.contact)/3.5);
   if(t<T.melt) return lerp(560,385,easeInCubic((t-T.real)/(T.melt-T.real)));
   if(t<T.breathe) return 385*(1-easeIO((t-T.melt)/(T.oneE+.12-T.melt)));
-  return lerp(0,900,easeIO((t-T.breathe)/RW)); }
+  return lerp(0,1350,easeIO((t-T.breathe)/RW)); }   // far enough that B has left the frame when it stops being drawn
 /* camera: easeInOutCubic moves, log-space zoom.  [start,duration,x,y,zoom] */
 const CAM=[
  [0,0,90,10,2.25],[0.1,T.appeared-.15,330,0,1.3],[T.appeared+.05,T.marvel-T.appeared-.05,350,0,1.24],
@@ -436,7 +436,8 @@ function render(t){
   if(da>0&&da<2) glow(B.x,B.y,RE*z*4*pop,'255,170,140',.7*Math.exp(-da*3.2));
   if(showB){ const RB=RE*z*vis*pop; globe(B.x,B.y,RB,{spin:sp+.2,cloud:cl,mir:-1,atm:ATM_B,tint:1,L:LB,crack,flood,bulge,heat,molten:melt,time:t,roll:-.2,lights:.3}); }
   const uni=t>=T.melt&&t<T.breathe+RW&&D<430;   // one shared molten surface: peanut, ellipse, then a sphere 1.2x as wide
-  if(uni){ const F=Math.sqrt(1+Math.log(2)/4), R1=RE*z*(1+(1.2/F-1)*merged); debris((A.x+B.x)/2,A.y,z,t-T.oneE+.1,80,7000,420,2.6,RE*.9); globe((A.x+B.x)/2,A.y,R1,{spin:sp,cloud:cl,molten:melt,time:t,sep:D*z/R1,squash:-.10*springImp(t-T.oneE,.36,11)}); }
+  if(uni){ const F=Math.sqrt(1+Math.log(2)/4), R1=RE*z*(1+(1.2/F-1)*merged); debris((A.x+B.x)/2,A.y,z,t-T.oneE+.1,80,7000,420,2.6,RE*.9); globe((A.x+B.x)/2,A.y,R1,{spin:sp,cloud:cl,molten:melt,time:t,sep:D*z/R1,squash:-.10*springImp(t-T.oneE,.36,11)});
+    const fb=1-sstep(T.melt,T.melt+.32,t); if(fb>0&&t<T.breathe) globe(B.x,B.y,RE*z,{spin:sp+.2,cloud:cl,mir:-1,atm:ATM_B,tint:1,L:LB,molten:melt,time:t,roll:-.2,alpha:fb}); }   // B's own lava pattern dissolves into the shared one
   else globe(A.x,A.y,RA,{spin:sp,cloud:cl,crack,flood,bulge,heat,molten:Math.max(melt,early),time:t,lights:.3});
   ringShock(B.x,B.y,RE*z,da,'255,205,185');
   // contact seam: hot light where the planets touch
@@ -461,12 +462,14 @@ function render(t){
   if(t>T.other-.1&&t<T.exist+.7) for(let i=0;i<6;i++){ const r=rg(33+i), bx=[250,470,300,1500,1690,1420][i], by=[330,620,860,250,500,700][i], R=[92,66,80,84,98,60][i], t0=T.other+i*.09, k=springStep(t-t0,.45,12), po=clamp((t-T.exist-i*.03)/.3); if(k<=0||po>=1) continue; g.save(); g.globalAlpha=(1-po)*.9; g.translate(bx+Math.sin(t*.9+i)*8,by+Math.cos(t*1.1+i)*8); const s=k*(1+po*.5); g.scale(s,s); g.fillStyle='rgba(150,70,130,.20)'; g.beginPath(); g.arc(0,0,R,0,6.2832); g.fill(); g.strokeStyle='#ffb09a'; g.lineWidth=4; g.setLineDash([12,12]); g.lineDashOffset=-t*26; g.beginPath(); g.arc(0,0,R,0,6.2832); g.stroke(); font(R,700,0); g.fillStyle='#ffb09a'; g.textAlign='center'; g.textBaseline='middle'; g.fillText('?',0,R*.06); g.restore(); }
   if(t>T.hold-.1&&t<T.and+.3) fistScene(t,B,RE*z);
   // collapse of both universes
+  // mascot
+  const P=pose(t), look=lookAt(t,A,B,M), jg=win(t,T.closing-.2,T.gravity+.1,.25,.25);
+  const mascot=()=>{ if(!(t>T.one+.34&&t<T.contact)&&P.y<1330) astronaut(t,{...P,look,run:jg,q:.18*springImp(t-T.appeared)+.12*springImp(t-T.colliding)+.14*springImp(t-T.gravity)+.12*springImp(t-T.breathe)+.14*springImp(t-T.hit)+.12*springImp(t-T.title)-.12*Math.sin(Math.PI*clamp((t-T.okay)/1.6))*(t<T.breathe+.7?1:0),wide:win(t,T.appeared,T.marvel+.6,.05,.4)+win(t,T.contact,T.die,.05,.3),armR:win(t,T.appeared,T.marvel,.1,.3)*1.5+win(t,T.moon-.1,T.end+1,.25,.1)*(2.3+.35*Math.sin(t*9)),armL:win(t,T.appeared,T.marvel,.1,.3)*1.5,rot:tc>0&&t<T.incomics+1?Math.sin(tc*2.2)*.5*Math.exp(-tc*.5):0}); };
+  const dark=t>=T.die-.02&&t<T.real+.5; if(dark) mascot();   // under the curtain, so it dims and returns with everything else
   if(t>=T.die-.02&&t<T.real+.5){ const u=clamp((t-T.die)/.4), a=t<T.real?.94*sstep(.0,.38,t-T.die):.94*(1-sstep(T.real,T.real+.45,t)); g.fillStyle=`rgba(2,3,10,${a})`; g.fillRect(0,0,W,H);
     const lx=W/2, ln=Math.sin(Math.PI*clamp((t-T.die)/.55)); if(ln>0&&t<T.real){ g.save(); g.globalCompositeOperation='lighter'; for(const [w,al] of [[90,.10],[26,.3],[6,1]]){ g.fillStyle=`rgba(255,230,210,${al*ln})`; const hh=H*(1-easeInCubic(clamp((t-T.die-.12)/.42))); g.beginPath(); g.roundRect(lx-w/2*ln,H/2-hh/2,w*ln,hh,w/2); g.fill(); } g.restore(); } 
     if(t>=T.real) globeAgain(t,A,B,z,vis,sp,cl,crack,heat,melt); }
-  // mascot
-  const P=pose(t), look=lookAt(t,A,B,M), jg=win(t,T.closing-.2,T.gravity+.1,.25,.25);
-  if(!(t>T.one+.34&&t<T.contact)&&P.y<1330&&!(t>T.die+.2&&t<T.real)) astronaut(t,{...P,look,run:jg,q:.18*springImp(t-T.appeared)+.12*springImp(t-T.colliding)+.14*springImp(t-T.gravity)+.12*springImp(t-T.breathe)+.14*springImp(t-T.hit)+.12*springImp(t-T.title)-.12*Math.sin(Math.PI*clamp((t-T.okay)/1.6))*(t<T.breathe+.7?1:0),wide:win(t,T.appeared,T.marvel+.6,.05,.4)+win(t,T.contact,T.die,.05,.3),armR:win(t,T.appeared,T.marvel,.1,.3)*1.5+win(t,T.moon-.1,T.end+1,.25,.1)*(2.3+.35*Math.sin(t*9)),armL:win(t,T.appeared,T.marvel,.1,.3)*1.5,rot:tc>0&&t<T.incomics+1?Math.sin(tc*2.2)*.5*Math.exp(-tc*.5):0});
+  if(!dark) mascot();
   if(t<=T.contact&&t>T.one-.14) groundScene(t);
   overlay(t,A,B,c); post(t);
 }
@@ -495,7 +498,7 @@ function overlay(t,A,B,c){
 function rewindIcon(t){ const r0=T.breathe, a=win(t,r0,r0+RW+.15,.1,.2); if(a<=0) return; const s=1+.25*springImp(t-r0,.45,14);
   g.save(); g.globalAlpha=a; g.translate(140,110); g.scale(s,s); g.fillStyle='rgba(6,20,40,.62)'; g.beginPath(); g.roundRect(-70,-40,140,80,40); g.fill(); g.fillStyle=GOLD; const o=((t-r0)*60)%8; for(const dx of [-2,-30]){ g.beginPath(); g.moveTo(dx+28-o,-20); g.lineTo(dx-2-o,0); g.lineTo(dx+28-o,20); g.fill(); } g.restore(); }
 function title(t){ if(t<T.title) return; const u=springStep(t-T.title,.5,12), y=265, a='WHAT IF AN INCURSION', b='WAS REAL', bw=Math.max(tw(a,88,700,6),tw(b,88,700,6))+130, bh=244;
-  g.save(); g.globalAlpha=clamp((t-T.title)/.12); g.fillStyle='rgba(6,20,40,.62)'; g.translate(960,y); g.scale(.7+.3*u,.7+.3*u); capsule(g,-bw/2,-bh/2,bw,bh,bh/2); g.fill(); g.restore();
+  g.save(); g.globalAlpha=clamp((t-T.title)/.12); g.fillStyle='rgba(6,20,40,.62)'; g.translate(960,y); g.scale(.9+.1*u,.9+.1*u); capsule(g,-bw/2,-bh/2,bw,bh,bh/2); g.fill(); g.restore();
   slideText(t,a,960,y-14,88,WHITE,700,6,T.title+.05,null); slideText(t,b,960,y+86,88,GOLD,700,6,T.title+.22,null); }
 function credit(t,t0,t1=null){
   if(t<t0||(t1!=null&&t>t1+.5)) return; const txt='VIDEO BY KANREN_G', w=tw(txt,24,600,5)+56, x=60, y=1000;
