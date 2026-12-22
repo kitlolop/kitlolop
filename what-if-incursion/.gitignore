@@ -7,3 +7,4 @@ __pycache__/
 build_th/mix_raw.wav
 build_th/master_audio.wav
 build_th/frames*/
+*.logp.npy

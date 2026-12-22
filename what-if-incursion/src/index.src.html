@@ -55,7 +55,7 @@ const T={
  but:at(13,'But'), mars:at(13,'Mars-sized'), hit:at(13,'hit'), and14:at(14,'And'), wreck:at(14,'wreckage'), still:at(14,'Still'), sky:at(14,'sky'), moon:at(14,'Moon'),
 };
 if(TH){ Object.assign(T,WORDS.T); for(const k in T) if(!(T[k]>=0)) throw new Error('missing trigger '+k); }
-T.vo=WORDS.duration; T.title=T.vo+0.36; T.end=60;
+T.vo=WORDS.duration; T.title=T.vo+0.36; T.end=60; T.leap=Math.min(T.finally+.1,T.dunk-1);   // the jump needs a second in the air even when "finally" and "dunk" are close
 const RW=0.8;                    // rewind on "breathe"
 /* ==== physics (two equal Earths, at rest when they appear, contact 8 h later) ==== */
 const MU2=2*6.6743e-11*5.9722e24, RKM=6.371e6, RC=2*RKM, R0M=8.27228e7, TF=28800;
@@ -108,7 +108,7 @@ function camera(t){
 const toS=(c,x,y)=>({x:(x-c.x)*c.z+W/2+c.sx,y:(y-c.y)*c.z+H/2+c.sy});
 const rg=seed=>{const r=rng(seed*2654435+97);for(let i=0;i<6;i++)r();return r;};   // warmed-up generator: neighbouring seeds are independent
 /* ==== fonts / text ==== */
-const TXT={"COMIC PREMISE": "จากคอมิก", "REAL PHYSICS": "ฟิสิกส์จริง", "IN THE COMICS": "ในคอมิก", "LEADING THEORY": "ทฤษฎีหลักในปัจจุบัน", "INCURSION": "อินเคอร์ชัน", "2 UNIVERSES + 1 CONTACT POINT": "2 จักรวาล + 1 จุดปะทะ", "TIME TO CONTACT": "เวลาก่อนปะทะ", "OUR MODEL: STARTS AT REST, HITS IN 8 HOURS": "โมเดลของเรา: เริ่มจากหยุดนิ่ง ชนใน 8 ชั่วโมง", "CLOSING SPEED": "ความเร็วเข้าหากัน", "DISTANCES NOT TO SCALE": "ระยะห่างไม่ตรงตามสัดส่วนจริง", "TIDAL PULL VS THE MOON'S": "แรงน้ำขึ้นน้ำลง เทียบกับดวงจันทร์", "HOURS LATER": "หลายชั่วโมงต่อมา", "COASTS FLOODED": "น้ำท่วมชายฝั่ง", "CRUST BREAKING": "เปลือกโลกเริ่มแตก", "BOTH UNIVERSES END": "ทั้งสองจักรวาลดับสูญ", "2 EARTHS": "โลก 2 ใบ", "1 MOLTEN PLANET": "ดาวหลอมเหลว 1 ดวง", "NO EVIDENCE SO FAR": "ยังไม่มีหลักฐาน", "STILL IN OUR SKY": "ยังลอยอยู่บนฟ้า", "THE MOON": "ดวงจันทร์", "18× WIDER": "ดูกว้างเป็น 18 เท่า", "THAN THE MOON": "ของดวงจันทร์", "YOUR WEIGHT": "น้ำหนักคุณ", "GRAVITY": "แรงโน้มถ่วง", "MOON": "ดวงจันทร์", "MARS-SIZED": "ดาวเคราะห์", "WORLD": "ขนาดเท่าดาวอังคาร", "YOU": "คุณ", "WHAT IF AN INCURSION": "ถ้าอินเคอร์ชัน", "WAS REAL": "เกิดขึ้นจริง", "VIDEO BY KANREN_G": "วิดีโอโดย KANREN_G", " KM/H": " กม./ชม.", "×": " เท่า"};
+const TXT={"COMIC PREMISE": "จากคอมิก", "REAL PHYSICS": "ฟิสิกส์จริง", "IN THE COMICS": "ในคอมิก", "LEADING THEORY": "ทฤษฎีหลักในปัจจุบัน", "INCURSION": "อินเคอร์ชัน", "2 UNIVERSES + 1 CONTACT POINT": "2 จักรวาล + 1 จุดปะทะ", "TIME TO CONTACT": "เวลาก่อนปะทะ", "CLOSING SPEED": "ความเร็วเข้าหากัน", "DISTANCES NOT TO SCALE": "ระยะห่างไม่ตรงตามสัดส่วนจริง", "TIDAL PULL VS THE MOON'S": "แรงน้ำขึ้นน้ำลง เทียบกับดวงจันทร์", "HOURS LATER": "หลายชั่วโมงต่อมา", "COASTS FLOODED": "น้ำท่วมชายฝั่ง", "CRUST BREAKING": "เปลือกโลกเริ่มแตก", "BOTH UNIVERSES END": "ทั้งสองจักรวาลดับสูญ", "2 EARTHS": "โลก 2 ใบ", "1 MOLTEN PLANET": "ดาวหลอมเหลว 1 ดวง", "NO EVIDENCE SO FAR": "ยังไม่มีหลักฐาน", "STILL IN OUR SKY": "ยังลอยอยู่บนฟ้า", "THE MOON": "ดวงจันทร์", "18× WIDER": "ดูกว้าง 18 เท่า", "THAN THE MOON": "ของดวงจันทร์", "YOUR WEIGHT": "น้ำหนักคุณ", "GRAVITY": "แรงโน้มถ่วง", "MOON": "ดวงจันทร์", "MARS-SIZED": "ดาวเคราะห์", "WORLD": "ขนาดเท่าดาวอังคาร", "YOU": "คุณ", "WHAT IF AN INCURSION": "ถ้าอินเคอร์ชัน", "WAS REAL": "เกิดขึ้นจริง", "VIDEO BY KANREN_G": "วิดีโอโดย KANREN_G", " KM/H": " กม./ชม.", "×": " เท่า"};
 const tr=s=>TH&&TXT[s]||s, isTh=s=>/[\u0E00-\u0E7F]/.test(s);   // Thai needs whole clusters, no tracking and more height for tone marks
 const seg=TH?new Intl.Segmenter('th',{granularity:'grapheme'}):null, chars=s=>seg?[...seg.segment(s)].map(x=>x.segment):[...s];
 function font(size,weight=700,spacing=4){g.font=`${weight} ${size}px Fredoka${TH?',Mitr':''}`; g.letterSpacing=spacing+'px';}
@@ -363,7 +363,7 @@ function fistScene(t,B,R){
   const a=win(t,T.fist+.15,T.and-.1,.2,.2); if(a>0){ g.save(); g.globalAlpha=a; g.strokeStyle=GOLD; g.lineWidth=3; g.setLineDash([10,12]); g.lineDashOffset=-t*30; const h=B.y+R*1.42; for(const sd of [-1,1]){ g.beginPath(); g.moveTo(B.x+sd*R,B.y); g.lineTo(B.x+sd*R,lerp(B.y,h,easeOutQuint((t-T.fist-.15)/.5))); g.stroke(); } g.restore(); }
   fist(t,B.x,B.y+R*.93,R*2);
   const d=2*R/18; for(let i=0;i<18;i++){ const t0=T.look-.1+i*.035, k=springStep(t-t0,.5,16)*(1-sstep(T.and-.2,T.and+.05,t)); if(t>t0) moonDisc(B.x-R+d*(i+.5),B.y+Math.sin(t*3+i*.5)*2,d*.47*k); }
-  caption(t,T.look+.1,T.and-.15,[{text:'18× WIDER',color:GOLD,size:56},{text:'THAN THE MOON',color:WHITE,size:36,t0:T.look+.25}],330,470); }
+  caption(t,TH?T.fist+.2:T.look+.1,T.and+(TH?.25:-.15),[{text:'18× WIDER',color:GOLD,size:56},{text:'THAN THE MOON',color:WHITE,size:36,t0:TH?T.fist+.35:T.look+.25}],330,470); }
 
 /* ==== ground scene: one minute left, right beneath it ==== */
 const GX=770;
@@ -394,7 +394,7 @@ function groundScene(t){
   // scale platform
   g.fillStyle='#24476b'; g.beginPath(); g.roundRect(GX-90+jx,gy+8,180,26,13); g.fill(); g.fillStyle='#8fd8e6'; g.beginPath(); g.roundRect(GX-74+jx,gy+4,148,10,5); g.fill();
   // mascot: stands on the scale, crouches, leaps in low gravity, dunks
-  const S0=1.5, J0=T.finally+.1, J1=T.dunk, foot=gy+6, XD=1172, YD=631+jy*.5, REACH=1.35; let x=GX,y=foot,qz=0,arm=.35,legs=0,reach=1;
+  const S0=1.5, J0=T.leap, J1=T.dunk, foot=gy+6, XD=1172, YD=631+jy*.5, REACH=1.35; let x=GX,y=foot,qz=0,arm=.35,legs=0,reach=1;
   const u=clamp((t-J0)/(J1-J0)), after=t-J1, up=Math.sin(u*Math.PI*.60)/Math.sin(Math.PI*.60);
   if(t<J0) qz=-.26*sstep(J0-.32,J0-.02,t); else if(after<0){ x=lerp(GX,XD,easeIO(u)*.35+u*.65); y=foot-(foot-YD)*up-26*Math.sin(u*Math.PI); reach=lerp(1,REACH,sstep(0,.35,u)); arm=lerp(lerp(.35,2.95,sstep(.02,.55,u)),2.22,sstep(.74,1,u)); legs=Math.sin(u*Math.PI)*1.1; qz=.14*(1-u); }
   else { const h=Math.max(0,after-.26); x=XD+3*Math.sin(after*14)*Math.exp(-after*4); y=YD+10*springImp(after,.3,16)+h*h*260+h*60; reach=REACH; arm=2.22-1.2*sstep(.26,.6,after); legs=.35; qz=-.10*springImp(after,.4,14); }
@@ -452,7 +452,7 @@ function render(t){
   if(tc>=0&&t<T.die+.3){ const k=(1-gone); glow(mid.x,mid.y,RE*z*(1.4+.5*easeOutCubic(tc/2))*k,'255,190,110',.85*k); glow(mid.x,mid.y,RE*z*4.2*k,'255,110,60',.30*k);
     g.save(); g.globalCompositeOperation='lighter'; for(let i=0;i<16;i++){ const r=rg(60+i), a=(i%2?1:-1)*(Math.PI/2)+(r()-.5)*.7, L=RE*z*(1.1+r()*1.7)*easeOutCubic(tc/1.1)*k*(.85+.15*Math.sin(t*9+i)); g.strokeStyle=`rgba(255,${170+r()*70|0},120,${.30*k})`; g.lineWidth=(5+r()*12)*z; g.lineCap='round'; g.beginPath(); g.moveTo(mid.x,mid.y+Math.sin(a)*RE*z*.25); g.lineTo(mid.x+Math.cos(a)*L,mid.y+Math.sin(a)*L); g.stroke(); } g.restore();
     ringShock(mid.x,mid.y,RE*z*1.2,tc,'255,225,190',4.4); ringShock(mid.x,mid.y,RE*z,tc-.35,'255,170,130',5); debris(mid.x,mid.y,z,tc,130,5000,760,5.4); }
-  if(t>=T.twoE&&t<T.breathe){ const k=sstep(T.twoE+.2,T.oneE-.1,t)*(1-.75*sstep(T.oneE,T.oneE+.8,t)); glow(mid.x,mid.y,RE*z*2.1,'255,170,90',.65*k); ringShock(A.x,A.y,RE*z*1.2,t-T.oneE,'255,190,130',2.4); }
+  if(t>=T.twoE&&t<T.breathe+.2){ const k=(1-sstep(T.breathe,T.breathe+.2,t))*sstep(T.twoE+.2,T.oneE-.1,t)*(1-.75*sstep(T.oneE,T.oneE+.8,t)); glow(mid.x,mid.y,RE*z*2.1,'255,170,90',.65*k); ringShock(A.x,A.y,RE*z*1.2,t-T.oneE,'255,190,130',2.4); }
   // Mars-sized world
   if(t>T.but+.2&&t<T.hit+.5){ const RT=RE*.53, hitD=RE+RT*.55, u=clamp((t-T.but-.2)/(T.hit-T.but-.2)), x=t<T.hit?lerp(800,hitD,Math.pow(u,1.5)):hitD-90*(t-T.hit), y=t<T.hit?lerp(-190,-40,u):-40, P=toS(c,x,y), al=1-sstep(T.hit,T.hit+.3,t);
     g.save(); g.lineCap='round'; for(let i=0;i<5;i++){ const o=(i-2)*RT*z*.36, q=g.createLinearGradient(P.x,0,P.x+420*z,-90*z); q.addColorStop(0,`rgba(255,180,120,${.34*al})`); q.addColorStop(1,'rgba(255,180,120,0)'); g.strokeStyle=q; g.lineWidth=10*z; g.beginPath(); g.moveTo(P.x,P.y+o); g.lineTo(P.x+(300+60*Math.sin(t*6+i*2))*z,P.y+o-70*z); g.stroke(); } g.restore();
@@ -467,7 +467,7 @@ function render(t){
     youSign(t,ya.x,ya.y,T.another,T.right-.05,CY,false); youSign(t,yb.x,yb.y,T.you,T.right-.05,'#ffb09a',true); }
   // maybe-universes: dashed bubbles that pop on "exist"
   if(t>T.other-.1&&t<T.exist+.7) for(let i=0;i<6;i++){ const r=rg(33+i), bx=[250,470,300,1500,1690,1420][i], by=[330,620,860,250,500,700][i], R=[92,66,80,84,98,60][i], t0=T.other+i*.09, k=springStep(t-t0,.45,12), po=clamp((t-T.exist-i*.03)/.3); if(k<=0||po>=1) continue; g.save(); g.globalAlpha=(1-po)*.9; g.translate(bx+Math.sin(t*.9+i)*8,by+Math.cos(t*1.1+i)*8); const s=k*(1+po*.5); g.scale(s,s); g.fillStyle='rgba(150,70,130,.20)'; g.beginPath(); g.arc(0,0,R,0,6.2832); g.fill(); g.strokeStyle='#ffb09a'; g.lineWidth=4; g.setLineDash([12,12]); g.lineDashOffset=-t*26; g.beginPath(); g.arc(0,0,R,0,6.2832); g.stroke(); font(R,700,0); g.fillStyle='#ffb09a'; g.textAlign='center'; g.textBaseline='middle'; g.fillText('?',0,R*.06); g.restore(); }
-  if(t>T.hold-.1&&t<T.and+.3) fistScene(t,B,RE*z);
+  if(t>T.hold-.1&&t<T.and+(TH?.7:.3)) fistScene(t,B,RE*z);
   // collapse of both universes
   // mascot
   const P=pose(t), look=lookAt(t,A,B,M), jg=win(t,T.closing-.2,T.gravity+.1,.25,.25);
@@ -487,15 +487,16 @@ function overlay(t,A,B,c){
   tag(t,T.marvel,T.hold-.15,'COMIC PREMISE','#ff8f7a'); tag(t,T.hold,T.and-.12,'REAL PHYSICS',CY); tag(t,T.and,T.right-.12,'COMIC PREMISE','#ff8f7a'); tag(t,T.right,T.incomics-.15,'REAL PHYSICS',CY); tag(t,T.incomics,T.real-.18,'IN THE COMICS','#ff8f7a'); tag(t,T.real,T.okay-.12,'REAL PHYSICS',CY); tag(t,T.but,T.title-.2,'LEADING THEORY',GOLD);
   caption(t,T.incursion,T.comics-.1,[{text:'INCURSION',color:GOLD,size:64,sp:6},{text:'2 UNIVERSES + 1 CONTACT POINT',color:CY,size:32,t0:T.two}],960,930);
   const L=left(t); card(t,T.eight,T.incomics-.15,1590,140,'TIME TO CONTACT',hms(L),t>=T.contact?GOLD:WHITE,{widest:'8:00:00',pop:.12*springImp(t-T.minute,.45,14)+.16*springImp(t-T.contact,.4,14)});
-  caption(t,T.eight+.15,T.fist-.5,[{text:'OUR MODEL: STARTS AT REST, HITS IN 8 HOURS',color:WHITE,size:30,weight:600}],960,950);
+  if(TH) caption(t,T.eight+.15,T.and-.25,[{text:'โมเดลเรา: เริ่มจากหยุดนิ่ง',color:WHITE,size:26,weight:600},{text:'ชนใน 8 ชั่วโมง',color:WHITE,size:26,weight:600}],1590,304);
+  else caption(t,T.eight+.15,T.fist-.5,[{text:'OUR MODEL: STARTS AT REST, HITS IN 8 HOURS',color:WHITE,size:30,weight:600}],960,950);
   card(t,T.closing,T.it7,1010,860,'CLOSING SPEED',closing(t).toFixed(1)+tr(' KM/H'),WHITE,{widest:'00.0'+tr(' KM/H')});
-  caption(t,T.gravity+.7,T.it7+.25,[{text:'DISTANCES NOT TO SCALE',color:CY,size:22,weight:600}],1650,1010);
-  card(t,T.thousands-.05,T.hours+.15,325,250,"TIDAL PULL VS THE MOON'S",fmt(Math.round(8000*easeOutCubic((t-T.thousands)/.9)/100)*100)+tr('×'),t>T.moon7?GOLD:WHITE,{widest:'8,000'+tr('×')});
-  caption(t,T.hours+.05,T.climb+.1,[{text:'HOURS LATER',color:GOLD}],960,950);
-  caption(t,T.climb+.25,T.cracks-.12,[{text:'COASTS FLOODED',color:CY}],960,950); caption(t,T.cracks,T.one-.38,[{text:'CRUST BREAKING',color:GOLD}],960,950);
+  caption(t,T.gravity+(TH?.25:.7),T.it7+.25,[{text:'DISTANCES NOT TO SCALE',color:CY,size:22,weight:600}],1650,1010);
+  card(t,TH?T.tides+.3:T.thousands-.05,T.hours+.15,325,250,"TIDAL PULL VS THE MOON'S",fmt(Math.max(TH?1:0,Math.round(8000*easeOutCubic((t-T.thousands)/.9)/100)*100))+tr('×'),t>T.moon7?GOLD:WHITE,{widest:'8,000'+tr('×')});
+  caption(t,T.hours+.05,T.climb+(TH?-.15:.1),[{text:'HOURS LATER',color:GOLD}],960,950);
+  caption(t,T.climb+(TH?.05:.25),(TH?T.ground:T.cracks)-.12,[{text:'COASTS FLOODED',color:CY}],960,950); caption(t,TH?T.ground:T.cracks,T.one-(TH?.34:.38),[{text:'CRUST BREAKING',color:GOLD}],960,950);
   card(t,T.speed,T.incomics-.05,960,890,'CLOSING SPEED',fmt(Math.round(lerp(7,37000,easeOutCubic((t-T.speed)/.75))/100)*100)+tr(' KM/H'),GOLD,{widest:'37,000'+tr(' KM/H'),size:96});
   caption(t,T.both,T.real-.2,[{text:'BOTH UNIVERSES END',color:'#ffb09a',size:48}],960,950);
-  caption(t,T.twoE,T.oneE-.45,[{text:'2 EARTHS',color:WHITE,size:48}],960,950); caption(t,T.oneE,T.okay+.3,[{text:'1 MOLTEN PLANET',color:GOLD,size:52}],960,950);
+  caption(t,T.twoE-(TH?.2:0),T.oneE-(TH?.32:.45),[{text:'2 EARTHS',color:WHITE,size:48}],960,950); caption(t,T.oneE,T.okay+.3,[{text:'1 MOLTEN PLANET',color:GOLD,size:52}],960,950);
   if(t>T.breathe) rewindIcon(t);
   caption(t,T.other+.25,T.but-.12,[{text:'NO EVIDENCE SO FAR',color:'#ffb09a',size:44}],960,960);
   caption(t,T.still,T.title-.3,[{text:'STILL IN OUR SKY',color:WHITE},{text:'THE MOON',color:GOLD,size:56,t0:T.moon}],960,930);

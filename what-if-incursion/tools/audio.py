@@ -10,7 +10,7 @@ TH=sys.argv[1:]==['th']; B='build_th' if TH else 'build'   # python tools/audio.
 W=json.load(open(B+'/words.json'))
 def at(l,w): return next(x['s'] for x in W['words'] if x['line']==l and x['w'].lower()==w.lower())
 src=open('src/index.src.html').read()   # same names as the animation timeline
-T=dict(W['T']) if TH else {k:at(int(l),w) for k,l,w in re.findall(r"(\w+):at\((\d+),'([^']+)'\)",src)}; T['title']=W['duration']+.36
+T=dict(W['T']) if TH else {k:at(int(l),w) for k,l,w in re.findall(r"(\w+):at\((\d+),'([^']+)'\)",src)}; T['title']=W['duration']+.36; T['leap']=min(T['finally']+.1,T['dunk']-1)
 lp=lambda x,f:sosfiltfilt(butter(2,f,'low',fs=SR,output='sos'),x); hp=lambda x,f:sosfiltfilt(butter(2,f,'high',fs=SR,output='sos'),x)
 def fx(f,slow=1,low=None,rev=False,high=None):
     x=load('audio/'+f); x=resample(x,int(len(x)*slow)) if slow!=1 else x
@@ -32,7 +32,7 @@ E=[ # name, sound, dB under narration, times (peak lands on the frame)
  ('pushin',fx('swish-3.wav',7,3500,True),8,[T['and']+.6,T['it7']+.7]),
  ('water',fx('swish-9.wav',15,1500),7,[T['climb']+.75]),('crack',fx('retro_explosion_03.ogg',2.4,1300),6,[T['cracks']+.08]),
  ('cloud wipe',fx('swish-7.wav',6,5000),6,[T['one']+.12]),
- ('scale',fx('pepSound1.mp3',1,2500),8,[T['half']+.15]),('leap',fx('swish-4.wav',4,4500),7,[T['finally']+.2]),
+ ('scale',fx('pepSound1.mp3',1,2500),8,[T['half']+.15]),('leap',fx('swish-4.wav',4,4500),7,[T['leap']+.1]),
  ('dunk',fx('on.ogg',1),6,[T['dunk']+.03]),('dunk thud',fx(BOOM,.7,1200),7,[T['dunk']+.02]),
  ('contact',fx(BOOM,3.0,1600),-1,[T['contact']+.02]),('contact rumble',fx('retro_explosion_05.ogg',3.2,420),1,[T['contact']+.30]),
  ('die',fx('lowDown.mp3',1.8,1600),5,[T['die']+.12]),('real',fx('swish-7.wav',7,3500,True),9,[T['real']+.1]),
@@ -40,7 +40,7 @@ E=[ # name, sound, dB under narration, times (peak lands on the frame)
  ('rewind',fx('swish-7.wav',5,6000,True),6,[T['breathe']+.55]),('rewind tone',fx('phaserDown1.mp3',1.8,2600,True),9,[T['breathe']+.35]),
  ('bubble',fx('pepSound3.mp3',.8),10,[T['other']+i*.09 for i in range(6)]),('pop',fx('rollover4.wav',1.2),9,[T['exist']+i*.05 for i in range(6)]),
  ('incoming',fx('swish-9.wav',8,3000,True),7,[T['hit']-.12]),('hit',fx(BOOM,2.2,1900),4,[T['hit']+.03]),
- ('gather',fx('swish-9.wav',14,2600,True),9,[T['moon']-.1]),('moon',fx('complete.ogg',1),9,[T['moon']+.1]),
+ ('gather',fx('swish-9.wav',14,2600,True),9,[T['moon']-.1]),('moon',fx('complete.ogg',1),12 if TH else 9,[T['moon']+.1]),
 ]
 vo=load(B+'/vo_48k.wav'); vo=hp(vo,70); vo=np.pad(vo,(0,max(0,N-len(vo))))[:N]
 rms=lambda x:np.sqrt(np.mean(x**2)+1e-12); act=lambda x:x[np.convolve(np.abs(x),np.ones(960)/960,'same')>.06*np.abs(x).max()]

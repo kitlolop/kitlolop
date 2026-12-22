@@ -7,3 +7,5 @@
 - pepSound*, lowDown, phaserDown1: "63 Digital sound effects", https://opengameart.org/content/63-digital-sound-effects-lasers-phasers-space-etc
 - retro_explosion_*: "50 CC0 retro synth SFX", https://opengameart.org/content/50-cc0-retro-synth-sfx
 Narration: ElevenLabs eleven_v4, designed voice "Incursion Narrator (calm curious)".
+
+Thai narration: Google Gemini TTS (gemini-3.8-flash-tts, voice Charon, free tier). Thai font: Mitr by Cadson Demak, SIL OFL 1.1.
