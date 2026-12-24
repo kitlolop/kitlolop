@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Brain view</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#000;color:#eee;font:13px ui-monospace,Consolas,monospace;overflow:hidden}
+canvas{position:fixed;inset:0;cursor:grab;touch-action:none}
+.p{position:fixed}
+header{top:18px;left:20px;font-size:22px;font-weight:bold}
+#top{top:18px;right:20px;display:flex;gap:8px}
+button,.btn,input[type=search]{background:#000;color:#eee;border:1px solid #444;padding:8px 14px;font:inherit;cursor:pointer}
+button.on{border-color:#6ff;color:#6ff}
+#legend{top:66px;left:20px;width:200px;max-height:calc(100vh - 150px);overflow:auto}
+#legend div{display:flex;gap:8px;padding:5px 0}
+#legend b{width:8px;height:8px;margin-top:4px}
+#legend span{flex:1}
+#legend small{display:block;color:#888;margin-top:8px}
+#bottom{bottom:18px;left:20px;right:20px;display:flex;gap:8px;flex-wrap:wrap}
+#q{margin-left:auto;width:240px;cursor:text}
+#note{top:66px;right:20px;width:340px;max-height:calc(100vh - 150px);overflow:auto;background:#0a0a0ae6;border:1px solid #333;padding:14px;display:none;white-space:pre-wrap;line-height:1.6}
+@media(max-width:700px){#legend{display:none}#note{width:calc(100vw - 40px)}#top{top:56px;left:20px;right:auto}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<header class="p">⛶ Brain view</header>
+<div class="p" id="top">
+  <label class="btn">เลือกโฟลเดอร์ vault<input id="dir" type="file" webkitdirectory hidden></label>
+  <button id="spin" class="on">หมุน</button>
+</div>
+<div class="p" id="legend"></div>
+<div class="p" id="note"></div>
+<div class="p" id="bottom">
+  <button data-s="brain" class="on">brain</button><button data-s="planet">planet</button><button data-s="galaxy">galaxy</button><button data-s="hole">black hole</button>
+  <input id="q" type="search" placeholder="ค้นหาโน้ต...">
+</div>
+<script>
+const cv=document.getElementById('c'),g=cv.getContext('2d'),$=id=>document.getElementById(id);
+const COLORS=['#5ef2c0','#6fb8ff','#e58cff','#ffd35e','#ff7d8a','#7df9ff','#b6ff6f','#ff9f5e'];
+let notes=[],links=[],groups=[],shape='brain',rx=-.15,ry=.6,zoom=1,spin=true,query='',sel=null,W,H,seed=1;
+const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const gauss=()=>(rnd()+rnd()+rnd()-1.5)/1.5;
+
+// รูปทรง: คืนค่าจุด [x,y,z] ในช่วงประมาณ -1..1
+function place(s,k){
+  const u=rnd()*2-1,t=rnd()*6.283,r=Math.sqrt(1-u*u);
+  if(s==='planet'){
+    if(rnd()<.25){const a=rnd()*6.283,d=1.25+rnd()*.3;return[Math.cos(a)*d,Math.sin(a)*d*.18,Math.sin(a)*d]}
+    return[r*Math.cos(t)*.85,u*.85,r*Math.sin(t)*.85];
+  }
+  if(s==='galaxy'){
+    const d=Math.pow(rnd(),.7)*1.4,a=(k%3)*2.094+d*3.2+gauss()*.4;
+    return[Math.cos(a)*d,gauss()*.14*(1.5-d),Math.sin(a)*d];
+  }
+  if(s==='hole'){
+    const d=.45+Math.pow(rnd(),2)*1.1,a=rnd()*6.283;
+    return[Math.cos(a)*d,gauss()*.05+(d<.6?gauss()*.25:0),Math.sin(a)*d];
+  }
+  // brain: สองซีกมีร่องกลางและรอยหยัก + ก้านสมอง
+  if(rnd()<.05)return[gauss()*.1,.52+rnd()*.5,-.15+gauss()*.1];
+  let x=r*Math.cos(t),y=u,z=r*Math.sin(t);
+  const f=1+.09*Math.sin(x*11+y*7)*Math.sin(z*9-y*8),in_=rnd()<.8?1:Math.cbrt(rnd());
+  x*=.85*f*in_;y*=.75*f*in_;z*=1.15*f*in_;
+  x+=x<0?-.07:.07;
+  if(y>.35)y=.35+(y-.35)*.55;
+  return[x,y,z];
+}
+
+let dust=[];
+function layout(){
+  seed=7;
+  // จุดจางเป็นพื้นหลังตกแต่ง ไม่ใช่ข้อมูล
+  dust=Array.from({length:2600},(_,i)=>{const gi=i%Math.max(groups.length,1);return{p:place(shape,gi),c:COLORS[gi%8]}});
+  notes.forEach(n=>n.t=place(shape,n.g));
+  if(shape==='brain')notes.forEach(n=>{ // รวมโน้ตโฟลเดอร์เดียวกันไว้ใกล้กัน
+    const a=n.g*6.283/Math.max(groups.length,1),c=[Math.cos(a)*.6,Math.sin(a*2)*.25,Math.sin(a)*.75];
+    n.t=n.t.map((v,i)=>v*.5+c[i]*.5);
+  });
+  notes.forEach(n=>n.p=n.p||[0,0,0]);
+}
+
+function build(files){ // files: [{path,text}]
+  const by=new Map();groups=[];
+  notes=files.map(f=>{
+    const parts=f.path.split('/'),name=parts.pop().replace(/\.md$/i,''),folder=parts.join('/')||'หน้าแรก';
+    if(!groups.includes(folder))groups.push(folder);
+    const n={name,folder,g:groups.indexOf(folder),text:f.text,deg:0};by.set(name.toLowerCase(),n);return n;
+  });
+  links=[];
+  for(const n of notes)for(const m of n.text.matchAll(/\[\[([^\]|#]+)/g)){
+    const o=by.get(m[1].trim().split('/').pop().toLowerCase());
+    if(o&&o!==n){links.push([n,o]);n.deg++;o.deg++}
+  }
+  sel=null;$('note').style.display='none';layout();legend();
+}
+
+function legend(){
+  const el=$('legend');el.textContent='';
+  groups.forEach((name,i)=>{
+    const d=document.createElement('div'),b=document.createElement('b'),s=document.createElement('span'),c=document.createElement('i');
+    b.style.background=COLORS[i%8];s.textContent=name;c.textContent=notes.filter(n=>n.g===i).length;d.append(b,s,c);el.append(d);
+  });
+  const sm=document.createElement('small');sm.textContent=`${notes.length} โน้ต · ${links.length} ลิงก์\nจุดใหญ่ = มีลิงก์มาก`;sm.style.whiteSpace='pre';el.append(sm);
+}
+
+function project(p){
+  const cy=Math.cos(ry),sy=Math.sin(ry),cx=Math.cos(rx),sx=Math.sin(rx);
+  const x=p[0]*cy+p[2]*sy,z0=p[2]*cy-p[0]*sy,y=p[1]*cx-z0*sx,z=p[1]*sx+z0*cx;
+  const k=3.2/(3.2+z),s=Math.min(W,H)*.34*zoom;
+  return[W/2+x*s*k,H/2+y*s*k,k];
+}
+function dot(x,y,r,c,a){g.globalAlpha=a;g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,6.283);g.fill()}
+
+function draw(){
+  if(spin)ry+=.0025;
+  g.globalCompositeOperation='source-over';g.globalAlpha=1;g.fillStyle='#000';g.fillRect(0,0,W,H);
+  g.globalCompositeOperation='lighter';
+  for(const d of dust){const[x,y,k]=project(d.p);dot(x,y,1.1*k*zoom,d.c,.28*k*k)}
+  for(const n of notes){n.p=n.p.map((v,i)=>v+(n.t[i]-v)*.06);n.s=project(n.p)}
+  g.lineWidth=1;
+  for(const[a,b]of links){
+    g.globalAlpha=sel&&(a===sel||b===sel)?.8:.16;g.strokeStyle=COLORS[a.g%8];
+    g.beginPath();g.moveTo(a.s[0],a.s[1]);g.lineTo(b.s[0],b.s[1]);g.stroke();
+  }
+  for(const n of notes){
+    const[x,y,k]=n.s,hit=!query||n.name.toLowerCase().includes(query);
+    n.r=(4+Math.min(Math.sqrt(n.deg)*2.5,12))*k;const c=COLORS[n.g%8];
+    dot(x,y,n.r*3,c,hit?.07:.01);dot(x,y,n.r*1.7,c,hit?.16:.02);dot(x,y,n.r*.7,c,hit?1:.15);
+  }
+  g.globalCompositeOperation='source-over';g.font='12px ui-monospace,Consolas,monospace';
+  const show=notes.length<=60?notes:notes.filter(n=>n===sel||(query&&n.name.toLowerCase().includes(query))||n.deg>3);
+  for(const n of show){
+    if(query&&!n.name.toLowerCase().includes(query))continue;
+    const[x,y]=n.s,dir=x<W/2?-1:1,ex=x+dir*26,ey=y-18,w=g.measureText(n.name).width+10;
+    g.globalAlpha=.85;g.strokeStyle='#888';g.beginPath();g.moveTo(x,y);g.lineTo(ex,ey);g.lineTo(ex+dir*w,ey);g.stroke();
+    g.fillStyle='#fff';g.fillText(n.name,dir>0?ex+5:ex-w+5,ey-5);
+  }
+  requestAnimationFrame(draw);
+}
+function size(){const d=devicePixelRatio||1;W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;cv.style.width=W+'px';cv.style.height=H+'px';g.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',size);
+
+let down=null;
+cv.onpointerdown=e=>{down={x:e.clientX,y:e.clientY,m:0};cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(!down)return;const dx=e.clientX-down.x,dy=e.clientY-down.y;ry-=dx*.006;rx=Math.max(-1.4,Math.min(1.4,rx+dy*.006));down={x:e.clientX,y:e.clientY,m:down.m+Math.abs(dx)+Math.abs(dy)}};
+cv.onpointerup=e=>{
+  if(down&&down.m<6){
+    sel=notes.find(n=>Math.hypot(n.s[0]-e.clientX,n.s[1]-e.clientY)<n.r+8)||null;
+    $('note').style.display=sel?'block':'none';if(sel)$('note').textContent=sel.name+'\n\n'+sel.text;
+  }
+  down=null;
+};
+cv.onwheel=e=>{zoom=Math.max(.4,Math.min(3,zoom*(e.deltaY<0?1.1:.9)))};
+$('spin').onclick=e=>{spin=!spin;e.target.classList.toggle('on',spin)};
+$('q').oninput=e=>query=e.target.value.trim().toLowerCase();
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{
+  shape=b.dataset.s;document.querySelectorAll('[data-s]').forEach(x=>x.classList.toggle('on',x===b));layout();
+});
+$('dir').onchange=async e=>{
+  const list=[...e.target.files].map(f=>({f,parts:f.webkitRelativePath.split('/').slice(1)}))
+    .filter(o=>/\.md$/i.test(o.f.name)&&!o.parts.some(p=>p.startsWith('.')));
+  if(!list.length)return alert('ไม่พบไฟล์ .md ในโฟลเดอร์นี้');
+  build(await Promise.all(list.map(async o=>({path:o.parts.join('/'),text:await o.f.text()}))));
+};
+
+build([
+ {path:'Home.md',text:'# ตัวอย่าง\n[[About Me]] [[Projects Index]] [[Ideas Index]]\n\nกด "เลือกโฟลเดอร์ vault" เพื่อดูโน้ตจริง'},
+ {path:'About/About Me.md',text:'[[Home]]'},
+ {path:'Projects/Projects Index.md',text:'[[Home]] [[สร้างสมองที่สอง]]'},
+ {path:'Projects/สร้างสมองที่สอง.md',text:'[[Projects Index]]'},
+ {path:'Ideas/Ideas Index.md',text:'[[Home]]'}
+]);
+size();draw();
+</script>
+</body>
+</html>
